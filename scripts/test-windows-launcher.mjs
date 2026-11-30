@@ -12,5 +12,9 @@ if(process.platform!=='win32'){
  assert.equal(receipt.selfTest,true);assert.equal(receipt.installed,false,'La prueba no debe reinstalar el panel');
  assert.equal(self.environmentVerified,true);
  assert.match(self.environmentHash,/^[A-F0-9]{64}$/);
+ // 22/11: the service died with the Store app that had started it and the icon left it off for 19 h.
+ const tray=readFileSync(join(ROOT,'windows/HolyLuma.cs'),'utf8');
+ assert.match(tray,/state=="stopped"&&!userStopped/,'el icono vuelve a encender un servicio que se cayó');
+ assert.match(tray,/if\(action=="stop"\)userStopped=true;else if\(action=="start"\|\|action=="restart"/,'pero respeta «Apagar»');
  console.log('Lanzador Windows real: compilación y Node hijo conservan carpetas bajo entorno normal y contaminado; sin instalar ni navegar TV.');
 }

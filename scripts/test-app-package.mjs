@@ -3,9 +3,12 @@ import {EventEmitter} from 'node:events';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,rmSync,utimesSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {adoptPackagedSettings,currentPackage,launchThroughShell,packageCaches,packagedCopies} from '../desktop/shared/app-package.mjs';
+import {adoptPackagedSettings,currentPackage,packagedAncestor,launchThroughShell,packageCaches,packagedCopies} from '../desktop/shared/app-package.mjs';
 import {createProfileRecovery} from '../desktop/shared/profile-recovery.mjs';
 import {createSleepClock} from '../desktop/shared/repair-monitor.mjs';
+import {repairPlan} from '../desktop/shared/repair-policy.mjs';
+import {createDesktopRepair} from '../desktop/shared/desktop-repair.mjs';
+import {RepairJournal} from '../desktop/shared/repair-journal.mjs';
 const dir=mkdtempSync(join(tmpdir(),'holy-package-'));let passed=0;
 const check=async(name,fn)=>{await fn();passed++;};
 const put=(file,text)=>{mkdirSync(dirname(file),{recursive:true});writeFileSync(file,text);};
@@ -24,10 +27,35 @@ try{
   rmSync(join(cache('Old.App_abc')),{recursive:true});
  });
  await check('A redirected write names the app; a normal one does not, and no probe stays',()=>{
-  assert.equal(currentPackage({local}),'');
-  assert.equal(currentPackage({local,write:(file,text)=>put(join(cache(store),'Local','HolyLuma',file.split(/[\\/]/).pop()),text)}),store);
+  const none=()=>'';
+  assert.equal(currentPackage({local,ancestry:none}),'');
+  assert.equal(currentPackage({local,ancestry:none,write:(file,text)=>put(join(cache(store),'Local','HolyLuma',file.split(/[\\/]/).pop()),text)}),store);
   assert.deepEqual(readdirSync(join(local,'HolyLuma')),[]);
-  assert.equal(currentPackage({local:''}),'');
+  assert.equal(currentPackage({local:'',ancestry:none}),'');
+ });
+ await check('A Store app that no longer redirects AppData is still found among the parent processes',()=>{
+  const tree=[{ProcessId:10,ParentProcessId:9,ExecutablePath:'C:\\Program Files\\nodejs\\node.exe'},
+   {ProcessId:9,ParentProcessId:8,ExecutablePath:'C:\\Users\\x\\AppData\\Local\\Claude-Data\\claude_pzs8sxrjxfjjc\\claude-code\\claude.exe'},
+   {ProcessId:8,ParentProcessId:7,ExecutablePath:'C:\\Program Files\\WindowsApps\\Claude_6.28899.6.0_x64__pzs8sxrjxfjjc\\app\\claude.exe'},
+   {ProcessId:7,ParentProcessId:1,ExecutablePath:'C:\\WINDOWS\\system32\\sihost.exe'}];
+  assert.equal(packagedAncestor({pid:10,processes:()=>tree}),'Claude_pzs8sxrjxfjjc');
+  assert.equal(currentPackage({local:'',ancestry:()=>packagedAncestor({pid:10,processes:()=>tree})}),'Claude_pzs8sxrjxfjjc');
+  const shell=[{ProcessId:5,ParentProcessId:4,ExecutablePath:'C:\\Program Files\\nodejs\\node.exe'},{ProcessId:4,ParentProcessId:3,ExecutablePath:'C:\\Users\\x\\AppData\\Local\\Programs\\HolyLuma\\HolyLuma.exe'},{ProcessId:3,ParentProcessId:3,ExecutablePath:'C:\\Windows\\explorer.exe'}];
+  assert.equal(packagedAncestor({pid:5,processes:()=>shell}),'','started by the shortcut: outside any app');
+  assert.equal(packagedAncestor({pid:5,processes:()=>[]}),'');
+  assert.equal(currentPackage({local:'',ancestry:()=>{throw Error('x');}}),'');
+ });
+ await check('Doctor del panel saca de la app un servicio que se cerraría con ella; el vigilante y una sesión activa no',async()=>{
+  const report={state:'waiting',running:true,appPackage:'Claude_pzs8sxrjxfjjc',tv:{configured:true,needsUpdate:false},tvReachable:true};
+  assert.equal(repairPlan(report,{canRelaunch:true}).code,'service-in-app');
+  assert.match(repairPlan(report,{canRelaunch:true}).message,/dentro de Claude/);
+  assert.equal(repairPlan(report,{}).code,'app-not-open','el vigilante no puede salir de la app: no reinicia en bucle');
+  let restarts=0,state={...report};
+  const fake={restore:()=>({restored:false}),capture(){},inspect:()=>({profilePresent:true,keyPresent:true,registry:'ok'})};
+  const repair=createDesktopRepair({status:async()=>state,recovery:fake,start:async()=>{},restart:async()=>{restarts++;state={...report,appPackage:''};},relaunch:true,journal:new RepairJournal(),verifyAttempts:1});
+  const result=await repair();
+  assert.equal(restarts,1);assert.equal(result.diagnosis.code,'service-in-app');assert.equal(result.repair.outcome,'waiting');
+  state={...report,state:'connected'};await repair();assert.equal(restarts,1,'conectado: no se corta lo que se está viendo');
  });
  const home=join(dir,'owner'),registry=join(dir,'real','devices.json'),backup=join(dir,'backup.json');
  const load=()=>{try{return JSON.parse(readFileSync(registry,'utf8'));}catch{return null;}};

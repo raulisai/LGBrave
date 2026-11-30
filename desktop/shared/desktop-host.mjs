@@ -80,7 +80,7 @@ const runtime = new LabRuntime({
 const startedAddress = lanAddress();
 // The router can give the TV another IP; find it again (only the TV that takes this computer's key).
 const tvFinder = localTvFinder({log:(event,data)=>diagnostics.event('connection',event,data,event==='tv-moved'?'warn':'info')});
-const tvMoved=result=>{if(result?.found){runtime.lastError=`La TV cambió de IP (${result.from} → ${result.found}); se reconecta sola.`;try{wakeLoop();}catch{/* Loop not started yet: it reads the new address when it does. */}}return result;};
+const tvMoved=result=>{if(result?.found){runtime.lastError=`La TV cambió de IP (${result.from} → ${result.found}); se reconecta sola.${result.tip||''}`;try{wakeLoop();}catch{/* Loop not started yet: it reads the new address when it does. */}}return result;};
 // Holy on the TV also needs the way back (TV → this computer); outgoing SSH/CDP alone cannot show it.
 const returnPath=createReturnPathCheck({host:lanAddress,port:PORT});
 let reportedReturn='';
@@ -99,7 +99,7 @@ const doctor = createDoctor({catalog, library, runtime, findTv:()=>tvFinder.sear
   reserveRepair:(action,code)=>{let unlock;try{unlock=acquireRuntimeLock(join(ROOT,'.local','doctor-repair.lock'));return doctorBudget.reserve(action,code);}catch{return{allowed:false,reason:'repair-busy'};}finally{unlock?.();}}, startedAddress, currentAddress:lanAddress,
   supervised:!!process.send, restart:() => { finish('doctor-restart').then(() => process.exit(1)); },
   autostart:createAutostart()});
-const server = startServer({catalog, library, doctor, diagnostics, peerSync,
+const server = startServer({catalog, library, doctor, diagnostics, peerSync, tvHint:ip=>tvFinder.hint(ip)?.then(tvMoved),
   status:() => ({tv:runtime.state || 'starting', computer:lanAddress(),profile:profiles.status(),peerSync:peerSync?.status()||null})});
 await import('../../scripts/fixture-server.mjs');
 const updates = process.env.LUMA_OFFLINE_TEST === '1' ? null : new FilterUpdates().start();
@@ -141,18 +141,24 @@ process.on('disconnect', () => finish('supervisor-gone').finally(() => process.e
 peerSync?.start();
 try {
   report();
+  let lastTick=Date.now();
   while (!runtime.stopping) {
+    // A gap far longer than one turn of this loop means the computer slept: look for the TV again now.
+    if(Date.now()-lastTick>60000)tvFinder.reset();
+    lastTick=Date.now();
     if(lanAddress()!==startedAddress){await finish('network-changed');process.exit(1);}
     if (process.env.LUMA_OFFLINE_TEST === '1') runtime.setState('waiting','Prueba local sin TV ni Internet.');
     else if (!tvAddress().configured||tvAddress().needsUpdate) {
       try{recovery.restore();}catch(error){diagnostics.event('profile','recovery-error',{error},'error');}
       runtime.lastError = tvAddress().needsUpdate?'La IP guardada no coincide con el perfil SSH; actualízala en Configurar.':`Falta vincular el perfil webOS ${config().device} en esta computadora.`;
       runtime.setState('setup', runtime.lastError);
+      if(tvAddress().needsUpdate)tvFinder.maybe('setup')?.then(tvMoved);
     } else {
       try{recovery.capture();}catch(error){diagnostics.event('profile','recovery-error',{error},'error');}
       await runtime.step();
       checkReturnPath();
       tvFinder.maybe(runtime.state)?.then(tvMoved);
+      if(runtime.state==='connected')tvFinder.learn().catch(()=>{});
     }
     if(runtime.state==='connected'||runtime.state==='waiting')await profiles.flush();
     report();

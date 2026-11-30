@@ -27,10 +27,13 @@ if (process.platform === 'win32') {
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const CONFIG_FILE = join(ROOT, '.local', 'desktop-config.json');
 export const readJSON = file => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
+// The TV's hardware (MAC) addresses: unlike its IP, they do not change when the router hands out another one.
+const MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
 export function config() {
   const saved = readJSON(CONFIG_FILE) || {};
   return {device: process.env.TV_DEVICE || saved.device || 'lg-lab', tvIp: process.env.TV_IP || saved.tvIp || '',
-    host: process.env.LAB_HOST || saved.host || '', peers: Array.isArray(saved.peers) ? saved.peers : []};
+    host: process.env.LAB_HOST || saved.host || '', peers: Array.isArray(saved.peers) ? saved.peers : [],
+    tvMacs: Array.isArray(saved.tvMacs) ? saved.tvMacs.filter(mac => MAC.test(mac)).slice(0, 4) : []};
 }
 export function saveConfig(value) {
   const device = String(value.device || 'lg-lab');
@@ -39,8 +42,11 @@ export function saveConfig(value) {
   const peers = value.peers || [];
   const validHost = value => isIP(value)===4 || (!/^[\d.]+$/.test(value)&&/^(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$/.test(value));
   if (!Array.isArray(peers)||![host, tvIp, ...peers].every(item => typeof item === 'string' && (!item || validHost(item))) || peers.length > 8) throw Error('Dirección inválida. Usa una IPv4 o nombre de equipo, sin puerto.');
+  // Not given (the panel's «Configurar» only sends addresses): keep the ones already learnt.
+  const tvMacs = value.tvMacs === undefined ? (readJSON(CONFIG_FILE)?.tvMacs || []) : value.tvMacs;
+  if (!Array.isArray(tvMacs) || tvMacs.length > 4 || !tvMacs.every(mac => typeof mac === 'string' && MAC.test(mac))) throw Error('MAC de la TV inválida.');
   mkdirSync(dirname(CONFIG_FILE), {recursive:true});
-  writeFileSync(CONFIG_FILE, JSON.stringify({device, host, tvIp, peers}, null, 2));
+  writeFileSync(CONFIG_FILE, JSON.stringify({device, host, tvIp, peers, ...(tvMacs.length ? {tvMacs} : {})}, null, 2));
 }
 // One public registry locator is shared by the host, Doctor and CLI controls.
 export function webosRegistry({env=process.env,home=homedir(),read=readJSON}={}) {
@@ -54,7 +60,7 @@ export function webosRegistry({env=process.env,home=homedir(),read=readJSON}={})
 export function tvAddress() {
   const cfg=config(),registry=webosRegistry();
   const profile=registry.devices?.find(entry=>entry.name===cfg.device);
-  return {host:cfg.tvIp||profile?.host||'',port:Number(profile?.port)||9922,device:cfg.device,configured:!!profile,
+  return {host:cfg.tvIp||profile?.host||'',port:Number(profile?.port)||9922,device:cfg.device,configured:!!profile,mac:cfg.tvMacs[0]||'',
     needsUpdate:!!(cfg.tvIp&&profile?.host&&cfg.tvIp!==profile.host)};
 }
 export function lanAddress(interfaces = networkInterfaces(), cfg = config()) {

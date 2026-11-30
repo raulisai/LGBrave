@@ -17,7 +17,10 @@ export function repairPlan(report, inspection={}) {
   if(inspection.registry==='unreadable')return plan('registry-unreadable',null,'El registro webOS no se puede leer; se conserva para no perder otros equipos.',{needsReview:true});
   if(state==='unresponsive')return plan('service-unresponsive','restart','El servicio no responde; recargar una sola instancia.');
   if(state==='error')return plan('service-error','restart','Recargar el servicio que informó un error.');
-  if(report.tv?.needsUpdate)return plan('tv-address-mismatch',null,'La dirección guardada no coincide con el perfil de la TV; confirma su IP actual.',{needsAddress:true});
+  // Started from Claude/Codex (Store apps): it dies when that app updates or closes (22/11).
+  if(report.appPackage&&report.running&&inspection.canRelaunch)return plan('service-in-app','restart',`El servicio se inició dentro de ${String(report.appPackage).split('_')[0]} y se cerraría con esa app: se reinicia por el acceso directo, fuera de ella.`);
+  // 28/11: a save cut in half left the config on the TV's new IP and the profile on the old one.
+  if(report.tv?.needsUpdate)return plan('tv-address-mismatch','find-tv','La dirección guardada no coincide con el perfil de la TV: se comprueba cuál responde con la llave de esta computadora y se guarda en los dos.',{needsAddress:true});
   if(!report.tv?.configured||inspection.keyPresent===false)return plan('authorization-missing',null,'Falta un perfil con llave utilizable. Se conserva la autorización existente; Developer Mode debe autorizar una llave si ya no existe.',{needsAuthorization:true});
   if(!report.running)return plan('service-stopped','start','Iniciar el servicio de esta computadora.');
   if(report.repairNeeded||report.profileContext?.mismatch)return plan('profile-context-mismatch','restart','Recargar el servicio con el perfil actual de esta computadora.');

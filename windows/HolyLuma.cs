@@ -148,7 +148,7 @@ namespace HolyLuma {
     readonly ToolStripMenuItem statusItem=new ToolStripMenuItem("Iniciando…"), loginItem=new ToolStripMenuItem("Iniciar con Windows");
     readonly EventWaitHandle showEvent, startEvent;
     readonly Dictionary<string,Icon> icons=new Dictionary<string,Icon>();
-    bool busy, quitting, disposed, startWanted; int ticks; DateTime lastRepair=DateTime.MinValue; string repairText="", repairState="";
+    bool busy, quitting, disposed, startWanted, userStopped; int ticks; DateTime lastRepair=DateTime.MinValue; string repairText="", repairState="";
     Dictionary<string,object> lastStatus;
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
     static Icon MakeIcon(Color color) {
@@ -204,14 +204,14 @@ namespace HolyLuma {
       showEvent=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\HolyLumaShowStatus");
       startEvent=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\HolyLumaStartService");
       timer.Interval=1000;
-      timer.Tick+=async(s,e)=>{if(showEvent.WaitOne(0))ShowPanel();if(startEvent.WaitOne(0))startWanted=true;if(startWanted&&!busy){startWanted=false;await Execute("start");}if(++ticks%4==0){await Execute("status");if(lastStatus!=null&&!busy&&DateTime.UtcNow-lastRepair>TimeSpan.FromSeconds(60)){string state=lastStatus["state"].ToString();bool mismatch=lastStatus.ContainsKey("repairNeeded")&&Convert.ToBoolean(lastStatus["repairNeeded"]);if(mismatch||state=="unresponsive"||state=="error"){lastRepair=DateTime.UtcNow;await Execute("repair");}}}};
+      timer.Tick+=async(s,e)=>{if(showEvent.WaitOne(0))ShowPanel();if(startEvent.WaitOne(0))startWanted=true;if(startWanted&&!busy){startWanted=false;await Execute("start");}if(++ticks%4==0){await Execute("status");if(lastStatus!=null&&!busy&&DateTime.UtcNow-lastRepair>TimeSpan.FromSeconds(60)){string state=lastStatus["state"].ToString();bool mismatch=lastStatus.ContainsKey("repairNeeded")&&Convert.ToBoolean(lastStatus["repairNeeded"]);if(mismatch||state=="unresponsive"||state=="error"||state=="stopped"&&!userStopped){lastRepair=DateTime.UtcNow;await Execute("repair");}}}};
       if(visible){timer.Start(); var initial=Execute(startConnection?"start":"status");}
     }
     void ShowPanel(){form.Show();form.WindowState=FormWindowState.Normal;form.Activate();}
     void OpenLog(){var path=Path.Combine(Program.Root,".local","logs","desktop.log");if(File.Exists(path))Process.Start(new ProcessStartInfo("notepad.exe","\""+path+"\""){UseShellExecute=true});}
     async Task<bool> Execute(string action, string payload = null) {
       if(busy || quitting || disposed)return false;busy=true;
-      try{var result=await Task.Run(()=>Program.Run(action,payload));if(!disposed&&!quitting){if(action=="repair")lastRepair=DateTime.UtcNow;if((action=="repair"||action=="handoff")&&result.ContainsKey("actions")){repairState=result.ContainsKey("state")?result["state"].ToString():"";var items=result["actions"] as System.Collections.IEnumerable;repairText=items==null?"":(action=="repair"?"Doctor: ":"Usar esta computadora: ")+string.Join(Environment.NewLine,items.Cast<object>().Select(x=>x.ToString()));}Display(result);}return true;}
+      try{var result=await Task.Run(()=>Program.Run(action,payload));if(action=="stop")userStopped=true;else if(action=="start"||action=="restart"||action=="handoff")userStopped=false;if(!disposed&&!quitting){if(action=="repair")lastRepair=DateTime.UtcNow;if((action=="repair"||action=="handoff")&&result.ContainsKey("actions")){repairState=result.ContainsKey("state")?result["state"].ToString():"";var items=result["actions"] as System.Collections.IEnumerable;repairText=items==null?"":(action=="repair"?"Doctor: ":"Usar esta computadora: ")+string.Join(Environment.NewLine,items.Cast<object>().Select(x=>x.ToString()));}Display(result);}return true;}
       catch(Exception error){if(!disposed&&!quitting){heading.Text="No se pudo consultar el estado";details.Text=error.Message;statusItem.Text="Revisar conexión";tray.Icon=icons["red"];tray.Text="Holy y Luma · Revisar conexión";}return false;}
       finally{busy=false;}
     }

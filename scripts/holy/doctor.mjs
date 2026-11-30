@@ -59,7 +59,7 @@ export function createDoctor({
     else if(state==='standby')checks.push(check('tv-link','Conexión con Holy en la TV','info','En respaldo: la TV tiene otra sesión activa',null,'Se conserva la sesión del otro equipo.'));
     else if(state==='waiting')checks.push(check('tv-link','Conexión con Holy en la TV','warn','Holy no está abierta en la TV',null,'Abre Holy con el control; la computadora no la abre sola.'));
     else if(['starting','restarting'].includes(state))checks.push(check('tv-link','Conexión con Holy en la TV','info','La conexión está iniciando; se esperará.',null));
-    else checks.push(check('tv-link','Conexión con Holy en la TV','warn',connection.message,connection.action==='wake'?'reconnect':connection.action==='restart'?'restart':null,connection.message));
+    else checks.push(check('tv-link','Conexión con Holy en la TV','warn',connection.message,connection.action==='wake'?'reconnect':connection.action==='restart'?'restart':connection.action==='find-tv'&&findTv?'find-tv':null,connection.message));
 
     const incident = runtime?.bridge?.lastPlaybackIncident || runtime?.lastPlaybackIncident || playbackIncident();
     if (incident && now() - incident.at >= 0 && now() - incident.at < 30 * 60000) checks.push(check('player-exit', 'Último cierre del reproductor', 'warn',
@@ -114,7 +114,7 @@ export function createDoctor({
             if(['connected','standby'].includes(runtime?.state)){done.push({fix,ok:true,text:'La sesión cambió durante el diagnóstico; se conserva'});continue;}
             const permit=reserve('find-tv','tv-unreachable');if(!permit.allowed){done.push({fix,ok:false,pending:true,text:'La búsqueda de la TV espera unos segundos para no repetirse'});continue;}
             const result=await findTv();
-            done.push(result?.found?{fix,ok:true,pending:true,text:`La TV cambió de IP: ahora está en ${result.found}; reconectando`}
+            done.push(result?.found?{fix,ok:true,pending:true,text:`La TV cambió de IP: ahora está en ${result.found}; reconectando${result.tip?'.'+result.tip:''}`}
               :result?.skipped==='answers'?{fix,ok:true,pending:true,text:'La TV ya responde en su dirección; reconectando'}
               :{fix,ok:false,text:'No se encontró la TV en la red: enciéndela y comprueba que está en la misma Wi-Fi que la computadora'});
           }

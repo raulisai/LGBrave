@@ -1,17 +1,18 @@
 import {repairPlan} from './repair-policy.mjs';
 import {RepairJournal} from './repair-journal.mjs';
 // Same coordinator for manual Doctor and the supervisor. Only existing authorization is restored.
-export function createDesktopRepair({status,recovery,start,restart,wake,findTv,log=()=>{},journal=new RepairJournal(),lock,
+export function createDesktopRepair({status,recovery,start,restart,wake,findTv,relaunch=false,log=()=>{},journal=new RepairJournal(),lock,
   wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),verifyAttempts=6,verifyDelay=250}){
  let pending;
  return function repair(){
   if(pending)return pending;
   const task=(async()=>{
-   let release,before,actions=[],plan,attempt;
+   let release,before,actions=[],plan,attempt,moved=false;
    const result=(after,extra={})=>{
     const verified=after.state==='connected'&&!after.profileContext?.mismatch&&!after.repairNeeded;
     const waiting=['waiting','standby'].includes(after.state);
-    const pending=!verified&&!waiting&&['starting','restarting','offline'].includes(after.state);
+    // A TV address just saved: the service reads it on its next turn, a few seconds away.
+    const pending=!verified&&!waiting&&(['starting','restarting','offline'].includes(after.state)||moved&&after.state==='setup');
     const repair={ok:verified||waiting||pending,verified,code:plan?.code||'repair-failed',
       outcome:verified?'verified':waiting?'waiting':pending?'pending':'blocked',...(waiting?{waiting:true}:{}),...(pending?{pending:true}:{}),
       ...(attempt?{attempt:attempt.attempt}:{}),...extra};
@@ -30,7 +31,7 @@ export function createDesktopRepair({status,recovery,start,restart,wake,findTv,l
     if(recovered.restored)actions.push('Perfil restaurado con la llave existente de esta computadora.');
     recovery.capture();
     after=await status({probe:true});
-    const inspection=recovery.inspect?recovery.inspect():{keyPresent:recovery.keyPresent(),registry:recovered.reason==='registry-unreadable'?'unreadable':'ok'};
+    const inspection={...(recovery.inspect?recovery.inspect():{keyPresent:recovery.keyPresent(),registry:recovered.reason==='registry-unreadable'?'unreadable':'ok'}),canRelaunch:relaunch};
     plan=repairPlan(after,inspection);
     if(!plan.action){actions.push(plan.message);return result(after,{...plan,ok:!!plan.verified||!!plan.waiting,verified:!!plan.verified,outcome:plan.verified?'verified':plan.waiting?'waiting':plan.pending?'pending':'blocked'});}
     attempt=journal.reserve(plan.action,plan.code);
@@ -41,9 +42,9 @@ export function createDesktopRepair({status,recovery,start,restart,wake,findTv,l
     if(['connected','standby','starting','restarting'].includes(after.state)){actions.push('El estado cambió durante el diagnóstico; se conserva la sesión actual.');return result(after);}
     if(plan.action==='find-tv'){
       const found=findTv?await findTv().catch(()=>null):null;
-      if(!found?.found){actions.push(findTv?'No se encontró la TV en la red: enciéndela y comprueba que está en la misma Wi-Fi que la computadora.':'La TV no responde al puerto de desarrollo; se esperará sin reiniciar en bucle.');
+      if(!found?.found){actions.push(findTv?'No se encontró la TV en la red: enciéndela y comprueba que está en la misma Wi-Fi que la computadora.':plan.code==='tv-address-mismatch'?'El servicio comprueba la dirección de la TV por su cuenta.':'La TV no responde al puerto de desarrollo; se esperará sin reiniciar en bucle.');
         return result(after,{...plan,ok:true,verified:false,outcome:'waiting',waiting:true});}
-      actions.push(`La TV cambió de IP: ahora está en ${found.found}; se guardó y se reconecta.`);
+      moved=true;actions.push(`La TV cambió de IP: ahora está en ${found.found}; se guardó y se reconecta.${found.tip||''}`);
       if(wake)await wake();
     }
     else if(plan.action==='start')await start();

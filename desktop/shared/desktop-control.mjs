@@ -12,8 +12,7 @@ import {fileURLToPath} from 'node:url';
 import {config, saveConfig, readJSON, tvAddress, lanAddress, localName, ROOT,userDataContext} from './desktop-config.mjs';
 import {currentPackage,launchThroughShell} from './app-package.mjs';
 import {tcpOpen} from '../../scripts/holy/doctor.mjs';
-import {syncDeviceProfile} from '../../scripts/webos-cli.mjs';
-import {localTvFinder} from './tv-discovery.mjs';
+import {localTvFinder,writeProfileHost} from './tv-discovery.mjs';
 import {PORT} from '../../scripts/holy/config.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -115,13 +114,13 @@ export async function doctor() {
   const peers = await Promise.all(config().peers.map(async host => ({host,reachable:await tcpOpen(host,43190,800)})));
   const diagnosis=repairPlan(report,repairRecovery.inspect());
   if(diagnosis.code!=='healthy')checks.push(diagnosis.message);
-  return {...report,checks:[...new Set(checks)],peers,diagnosis,coverage:['tv-cannot-reach-computer','profile-context-mismatch','registry-unreadable','authorization-missing','tv-address-mismatch','tv-unreachable','other-owner','service-stopped','service-unresponsive','service-error','connection-retry','local-conflict','app-not-open']};
+  return {...report,checks:[...new Set(checks)],peers,diagnosis,coverage:['service-in-app','tv-cannot-reach-computer','profile-context-mismatch','registry-unreadable','authorization-missing','tv-address-mismatch','tv-unreachable','other-owner','service-stopped','service-unresponsive','service-error','connection-retry','local-conflict','app-not-open']};
 }
 const repairLog=new DiagnosticLog();
 const repairRecovery=createProfileRecovery({diagnostics:repairLog});
 // Doctor's button also looks for the TV on the network when the router gave it another IP.
 const repairFinder=localTvFinder({log:(event,data)=>repairLog.event('connection',event,data,event==='tv-moved'?'warn':'info')});
-export const repair=createDesktopRepair({status,recovery:repairRecovery,start,restart,wake:()=>ask('/wake','POST'),findTv:()=>repairFinder.search(),
+export const repair=createDesktopRepair({status,recovery:repairRecovery,start,restart,wake:()=>ask('/wake','POST'),findTv:()=>repairFinder.search(),relaunch:true,
   journal:new RepairJournal({file:join(ROOT,'.local','doctor-state.json')}),lock:()=>acquireRuntimeLock(join(ROOT,'.local','doctor-repair.lock')),
   log:result=>repairLog.event('doctor','repair',{phase:result.outcome,state:result.after,code:result.code,action:result.action,attempt:result.attempt})});
 
@@ -130,7 +129,7 @@ export async function runCLI() {
     const action = process.argv[2] || 'status';
     const actions = {status,start,stop,restart,handoff:()=>handoff(),configure:async()=>{
       saveConfig(JSON.parse(process.argv[3] || readFileSync(0,'utf8')));
-      syncDeviceProfile(config()); return status();
+      if(config().tvIp)writeProfileHost(config().tvIp); return status();
     },doctor,diagnose:doctor,repair};
     if(!actions[action]) throw Error('Uso: desktop-control.mjs status|start|stop|restart|handoff|doctor|diagnose|repair|configure');
     console.log(JSON.stringify(await actions[action]()));

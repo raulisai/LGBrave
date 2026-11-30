@@ -1,7 +1,7 @@
 import {existsSync,mkdirSync,readdirSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {spawn} from 'node:child_process';
+import {spawn,execFileSync} from 'node:child_process';
 
 // Windows gives each Store (MSIX) app a private copy of AppData and ends its child processes when
 // the app closes or updates. Same paths, different files: comparing environment variables cannot
@@ -18,8 +18,34 @@ export function packagedCopies(area,relative,local) {
     try{return [{name,file,at:statSync(file).mtimeMs}];}catch{return [];}
   }).sort((a,b)=>b.at-a.at);
 }
-// The app this process lives in, or ''. Only a real write shows the redirection.
-export function currentPackage({local=process.env.LOCALAPPDATA,write=writeFileSync}={}) {
+// Every process with its parent and program (Windows only; [] elsewhere or on failure).
+export function listProcesses({platform=process.platform,run=execFileSync}={}) {
+  if(platform!=='win32')return [];
+  try{
+    const text=run('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+      'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath | ConvertTo-Json -Compress'],
+      {encoding:'utf8',timeout:15000,windowsHide:true,stdio:['ignore','pipe','ignore'],maxBuffer:16<<20});
+    const list=JSON.parse(text);return Array.isArray(list)?list:[list];
+  }catch{return [];}
+}
+// The Store app among this process's ancestors («Claude_pzs8sxrjxfjjc»), or ''. On 22/11 Claude
+// Desktop updated itself and took down the service it had started: its newer versions no longer
+// redirect AppData, so the write probe below saw nothing, but the app still ends its children.
+export function packagedAncestor({pid=process.pid,processes=listProcesses}={}) {
+  const list=processes(),byId=new Map(list.map(item=>[Number(item.ProcessId),item]));
+  const seen=new Set();
+  for(let item=byId.get(Number(pid));item&&!seen.has(item.ProcessId);item=byId.get(Number(item.ParentProcessId))){
+    seen.add(item.ProcessId);
+    const match=/[\\/]WindowsApps[\\/]([^\\/_]+)_[^\\/]*__([a-z0-9]+)[\\/]/i.exec(String(item.ExecutablePath||''));
+    if(match)return match[1]+'_'+match[2];
+  }
+  return '';
+}
+// The app this process lives in, or ''. A redirected write shows older Store apps; the process
+// tree shows the ones that no longer redirect.
+export function currentPackage({local=process.env.LOCALAPPDATA,write=writeFileSync,ancestry=packagedAncestor}={}) {
+  const owner=(()=>{try{return ancestry();}catch{return '';}})();
+  if(owner)return owner;
   if(!local)return '';
   const folder=join(local,'HolyLuma'),name='.package-probe-'+randomUUID(),probe=join(folder,name);
   try{

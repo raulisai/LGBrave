@@ -26,7 +26,7 @@ try{
    [{...good,state:'starting'},auth,'service-starting',null],
    [{...good,state:'conflict'},auth,'local-conflict',null],
    [good,{...auth,registry:'unreadable'},'registry-unreadable',null],
-   [{...good,tv:{configured:true,needsUpdate:true}},auth,'tv-address-mismatch',null],
+   [{...good,tv:{configured:true,needsUpdate:true}},auth,'tv-address-mismatch','find-tv'],
    [{...good,tv:{configured:false}},{...auth,keyPresent:false},'authorization-missing',null],
    [{...good,state:'stopped',running:false},auth,'service-stopped','start'],
    [{...good,repairNeeded:true},auth,'profile-context-mismatch','restart'],

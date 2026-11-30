@@ -109,7 +109,7 @@ function body(req, limit = 16384) {
   });
 }
 
-export function startServer({ catalog, library, doctor, peerSync, port = PORT, root = 'dist-holy', webRoot = 'dist-holy-web', imageDir = '.local/holy-images', log = console.log, status = () => ({}), fetchImage = fetch, diagnostics = new DiagnosticLog(), resolveHost } = {}) {
+export function startServer({ catalog, library, doctor, peerSync, port = PORT, root = 'dist-holy', webRoot = 'dist-holy-web', imageDir = '.local/holy-images', log = console.log, status = () => ({}), fetchImage = fetch, diagnostics = new DiagnosticLog(), resolveHost, tvHint = () => {} } = {}) {
   const started = Date.now();
   const playback=new WebPlayback({library,file:join(dirname(imageDir),'web-playback-sessions.json')});
   mkdirSync(imageDir, { recursive: true });
@@ -198,6 +198,9 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
     res.once('finish',()=>{if(res.statusCode>=400||Date.now()-requestedAt>2000)diagnostics.event('http','response',{method:req.method,action:String(req.url||'').split('?')[0].slice(0,160),status:res.statusCode,durationMs:Date.now()-requestedAt},res.statusCode>=400?'warn':'info');});
     const ip = req.socket.remoteAddress?.replace('::ffff:', '');
     if (!local(ip)) { res.writeHead(403).end(); return; }
+    // «Origin: null» from another LAN address may be Holy on the TV after the router moved it:
+    // the service checks that address with the webOS key (nothing is trusted here) and follows it.
+    if (req.headers.origin === 'null' && ip !== currentTV()) { try { tvHint(ip); } catch { /* only a hint */ } }
     if (!hostAllowed(req)) { diagnostics.event('http', 'host-refused', { host: String(req.headers.host || '').slice(0, 80) }, 'warn'); res.writeHead(403).end(); return; }
     // Never sniffed into another type, never shown inside another site's frame.
     res.setHeader('X-Content-Type-Options', 'nosniff');
