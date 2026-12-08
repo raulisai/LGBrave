@@ -515,6 +515,9 @@ export class HolyBridge extends BrowserBridge {
       if (this.session !== session) return null;
       if (target && !targetMatchesLanguage(target, candidate, session.choice)) { this.recordPlayback('language-skipped', session); continue; }
       if (target) {
+        // A film's length is known by now: the copy must last about the same (checked once it plays).
+        if (session.item.kind === 'movie' && (session.position?.d || 0) > 1200) session.expect ||= { d: session.position.d, at: (session.resumeAt || 0) + 5 };
+        session.lengthChecked = false;
         // Keep the owner's title and artwork; play the other site's copy.
         session.item = { ...candidate, title: session.item.title || candidate.title, poster: session.item.poster || candidate.poster, backdrop: session.item.backdrop || candidate.backdrop, genres: session.item.genres?.length ? session.item.genres : candidate.genres };
         session.site = name;
@@ -643,6 +646,17 @@ export class HolyBridge extends BrowserBridge {
         else if (Date.now() - stall.since > this.stallTimeout) { session.stall = null; this.recordPlayback('start-stalled', session, playing); await this.rescue(session, playing.t); return; }
       }
       const best = playing || (session.phase === 'playing' ? primary : null);
+      // Another site's copy that lasts much more or less than the film being watched is another film
+      // (Iron Man of 2 h 06 relayed to an 83-minute animated Iron Man): leave it for the next site.
+      if (session.expect && best?.d > 1200 && !session.lengthChecked && session.phase === 'playing') {
+        session.lengthChecked = true;
+        if (Math.abs(best.d - session.expect.d) / session.expect.d > 0.12 && (session.rescues || 0) < MAX_RESCUES) {
+          this.recordPlayback('copy-mismatch', session, { duration: Math.round(best.d), expected: Math.round(session.expect.d) });
+          // Its other servers carry the same wrong film: straight to the next site.
+          session.queue = [];
+          await this.rescue(session, session.expect.at); return;
+        }
+      }
       if (best && Date.now() - (session.sampledAt || 0) >= 10000) {
         session.sampledAt = Date.now();
         const safety = { closes: results.reduce((sum, frame) => sum + (frame.blockedCloses || 0), 0), heapMB: Math.max(0, ...results.map(frame => frame.heapMB || 0)) };

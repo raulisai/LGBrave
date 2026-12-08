@@ -16,5 +16,8 @@ if(process.platform!=='win32'){
  const tray=readFileSync(join(ROOT,'windows/HolyLuma.cs'),'utf8');
  assert.match(tray,/state=="stopped"&&!userStopped/,'el icono vuelve a encender un servicio que se cayó');
  assert.match(tray,/if\(action=="stop"\)userStopped=true;else if\(action=="start"\|\|action=="restart"/,'pero respeta «Apagar»');
+ // Like the Mac menu's «Webs…»: the sites page, opened locally so adding or removing is allowed.
+ assert.match(tray,/menu\.Items\.Add\("Webs de Holy \(estado, agregar o quitar\)",null,\(s,e\)=>OpenSites\(\)\)/,'el menú de Windows abre las webs de Holy');
+ assert.match(tray,/"http:\/\/127\.0\.0\.1:"\+port\+"\/holy-sites\/"/,'en 127.0.0.1, donde el servicio acepta cambios');
  console.log('Lanzador Windows real: compilación y Node hijo conservan carpetas bajo entorno normal y contaminado; sin instalar ni navegar TV.');
 }

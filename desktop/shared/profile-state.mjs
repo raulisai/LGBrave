@@ -1,4 +1,4 @@
-import {cleanTasteMeta,cleanLanguages,mergeLibraryState} from '../../scripts/holy/taste-state.mjs';
+import {cleanTasteMeta,cleanLanguages,mergeLibraryState,cleanForeign} from '../../scripts/holy/taste-state.mjs';
 import {createHash} from 'node:crypto';
 import {hostname} from 'node:os';
 import {copyFileSync,existsSync} from 'node:fs';
@@ -51,8 +51,24 @@ export function cleanProfile(snapshot) {
     .filter(([key,at])=>publicURL(key)&&Number.isFinite(at)).map(([key,at])=>[publicURL(key),number(at)]));
   const tasteMeta=cleanTasteMeta(lib.tasteMeta);
   tasteMeta.removedEntries=Object.fromEntries(Object.entries(tasteMeta.removedEntries).filter(([key])=>publicURL(key)));
-  return {v:1,preferences:{searchEngine:SEARCH_ENGINES.some(item=>item.id===pref.searchEngine)?pref.searchEngine:'google',bookmarksVersion:2,categories,favorites},library:{entries,votes,prefs,asked,tasteMeta,languages:cleanLanguages(lib.languages)}};
+  // A newer Holy's own fields (e.g. «Mi cola»): kept, never read. From a received copy they sit
+  // beside the known ones; in this computer's own records under `foreign`/`foreignMeta`.
+  const received=[Object.prototype,null].includes(Object.getPrototypeOf(lib));
+  const foreign={...cleanForeign(lib.foreign),...(received?cleanForeign(lib,LIBRARY_FIELDS):{})};
+  const foreignMeta={...cleanForeign(lib.foreignMeta),...(received?cleanForeign(lib.tasteMeta,META_FIELDS):{})};
+  return {v:1,preferences:{searchEngine:SEARCH_ENGINES.some(item=>item.id===pref.searchEngine)?pref.searchEngine:'google',bookmarksVersion:2,categories,favorites},library:{entries,votes,prefs,asked,tasteMeta,languages:cleanLanguages(lib.languages),
+    ...(Object.keys(foreign).length?{foreign}:{}),...(Object.keys(foreignMeta).length?{foreignMeta}:{})}};
 }
+// Known fields, plus a local Library's own working state (never a profile field).
+const LIBRARY_FIELDS=new Set(['entries','votes','prefs','asked','tasteMeta','languages','foreign','foreignMeta','file','now','version','progressSamples','profileCache']);
+const META_FIELDS=new Set(['removedLanguages','clock','resetAt','removedVotes','removedPrefs','removedEntries']);
+// What travels: the newer Holy's fields go back exactly where it put them.
+export function wireLibrary(library) {
+  const {foreign={},foreignMeta={},...known}=library;
+  return {...foreign,...known,tasteMeta:{...foreignMeta,...known.tasteMeta}};
+}
+const PROFILE_FIELDS=new Set(['v','preferences','library','updated','source']);
+const PREFERENCE_FIELDS=new Set(['searchEngine','bookmarksVersion','categories','favorites']);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export class ProfileState {
   constructor({preferences,library,now=Date.now,log=console.log,diagnostics}={}) {
@@ -66,6 +82,9 @@ export class ProfileState {
       if(generation!==this.generation)return;
       if(incoming) {
         const clean=cleanProfile(incoming);
+        // A newer Holy's fields outside the library are kept for the next write (memory only:
+        // every connection reads the TV's copy first).
+        this.outer={top:cleanForeign(incoming,PROFILE_FIELDS),preferences:cleanForeign(incoming.preferences,PREFERENCE_FIELDS)};
         // Backups contain user settings only, never SSH credentials or player tokens.
         for(const target of [this.preferences.file,this.library.file])if(target&&existsSync(target)&&!existsSync(target+'.before-sync'))copyFileSync(target,target+'.before-sync');
         const before=this.capture();
@@ -100,7 +119,8 @@ export class ProfileState {
       try {
         const profile=this.capture(),hash=digest(profile);
         if(hash===this.hash)return false;
-        const saved=await store.write({...profile,updated:this.now(),source:hostname()});
+        const outer=this.outer||{top:{},preferences:{}};
+        const saved=await store.write({...outer.top,...profile,preferences:{...outer.preferences,...profile.preferences},library:wireLibrary(profile.library),updated:this.now(),source:hostname()});
         if(generation!==this.generation)return false;
         if(saved!==false){this.hash=hash;this.updated=this.now();this.state='synced';this.error='';return true;}
       }catch(error){if(generation===this.generation){this.state='error';this.error=String(error.message).slice(0,160);}}

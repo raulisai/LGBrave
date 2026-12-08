@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Holy y Luma")]
 [assembly: System.Reflection.AssemblyProduct("Holy y Luma")]
-[assembly: System.Reflection.AssemblyVersion("0.9.13.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.9.13.0")]
+[assembly: System.Reflection.AssemblyVersion("0.9.14.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.9.14.0")]
 
 namespace HolyLuma {
   static class Program {
@@ -186,6 +186,9 @@ namespace HolyLuma {
         string url=web["friendlyUrl"].ToString();if(string.IsNullOrEmpty(url))url=web["url"].ToString();
         Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
       });
+      // Same page as the Mac menu's «Webs…»: each site's state, and add, remove or move one.
+      // Opened at 127.0.0.1: the service only accepts changes from this computer.
+      menu.Items.Add("Webs de Holy (estado, agregar o quitar)",null,(s,e)=>OpenSites());
       menu.Items.Add("Doctor · Reparar conexión",null,async(s,e)=>{ShowPanel();await Execute("repair");});
       menu.Items.Add("Ver diagnóstico",null,async(s,e)=>{ShowPanel();await Execute("doctor");});
       menu.Items.Add("Configurar direcciones",null,async(s,e)=>{try{await Configure();}catch(Exception error){MessageBox.Show(error.Message,"Configurar conexión");}});
@@ -208,6 +211,13 @@ namespace HolyLuma {
       if(visible){timer.Start(); var initial=Execute(startConnection?"start":"status");}
     }
     void ShowPanel(){form.Show();form.WindowState=FormWindowState.Normal;form.Activate();}
+    void OpenSites(){
+      var web=lastStatus!=null&&lastStatus.ContainsKey("web")?lastStatus["web"] as Dictionary<string,object>:null;
+      if(web==null||!Convert.ToBoolean(web["running"])){MessageBox.Show("El servicio de Holy aún no está activo. Enciende la conexión y vuelve a intentarlo.","Webs de Holy");return;}
+      int port=43190;Uri page;
+      if(Uri.TryCreate(Convert.ToString(web["url"]),UriKind.Absolute,out page)&&page.Port>0)port=page.Port;
+      Process.Start(new ProcessStartInfo("http://127.0.0.1:"+port+"/holy-sites/"){UseShellExecute=true});
+    }
     void OpenLog(){var path=Path.Combine(Program.Root,".local","logs","desktop.log");if(File.Exists(path))Process.Start(new ProcessStartInfo("notepad.exe","\""+path+"\""){UseShellExecute=true});}
     async Task<bool> Execute(string action, string payload = null) {
       if(busy || quitting || disposed)return false;busy=true;

@@ -243,7 +243,7 @@
   async function play(item, chosen = null) {
     if (!item) return;
     const payload = $state.snapshot(item);
-    for (const key of ['score', 'reason', 'percent', 'resume', 'layout', 'match', 'matchReason', 'vote']) delete payload[key];
+    for (const key of ['score', 'reason', 'percent', 'resume', 'layout', 'match', 'matchReason', 'vote', 'rank', 'probability']) delete payload[key];
     if (chosen) { payload.version = chosen.id; payload.versionKind = chosen.kind; }
     else if (!item.isShow && hasVersions(item) && !item.version) {
       opening = item; navigationError = '';
@@ -295,7 +295,7 @@
   }
   // OK: «me gusta» (again: quitar). Rojo: «no me gusta». The profile updates at once.
   const post = (payload, base = apiBase) => getJSON(base + '/holy-api/vote', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload), retries: 0 });
-  const plainItem = item => { const payload = $state.snapshot(item); for (const key of ['match', 'matchReason', 'vote', 'layout', 'score', 'reason', 'percent', 'resume', 'upNext']) delete payload[key]; return payload; };
+  const plainItem = item => { const payload = $state.snapshot(item); for (const key of ['match', 'matchReason', 'vote', 'layout', 'score', 'reason', 'percent', 'resume', 'upNext', 'rank', 'probability']) delete payload[key]; return payload; };
   function openSheet(item, prompt = false) {
     if (!item?.url || item.chip) return;
     sheet = { item, prompt, index: Math.max(0, RATINGS.findIndex(entry => entry.value === (item.vote || 1))) };
@@ -754,6 +754,10 @@
         {#if profile.avoid.length}<p class="avoid">Evitas: {profile.avoid.map(entry => entry.name).join(', ')}</p>{/if}
         {#if profile.studios?.length}<p class="taste-line">Productoras: {profile.studios.map(entry => entry.name).join(', ')}</p>{/if}
         {#if profile.countries?.length}<p class="taste-line">Países: {profile.countries.map(entry => entry.name).join(', ')}</p>{/if}
+        {#if profile.learned}
+          <p class="taste-line">Aprendido de {profile.learned.positives} que te gustaron y {profile.learned.negatives} que no: {profile.learned.likes.slice(0, 4).map(entry => entry.name).join(', ')}</p>
+          {#if profile.evaluation?.model}<p class="taste-line">Medido con lo que viste después: {Math.round((profile.evaluation.model['precision@10'] || 0) * 100)} % de aciertos entre los 10 primeros (antes {Math.round((profile.evaluation.affinity?.['precision@10'] || 0) * 100)} %)</p>{/if}
+        {/if}
       {:else}
         <p class="taste-count">Califica al menos dos títulos para que Holy calcule cuánto te puede gustar cada uno.</p>
       {/if}
@@ -852,7 +856,7 @@
                     {#if shelf.layout === 'landscape' ? item.backdrop || item.poster : item.poster || item.backdrop}
                       <img src={img(shelf.layout === 'landscape' ? item.backdrop || item.poster : item.poster || item.backdrop)} alt="" loading={c < 8 ? 'eager' : 'lazy'} decoding="async" onload={event => event.currentTarget.classList.add('ready')} onerror={event => event.currentTarget.remove()} />
                     {/if}
-                    {#if item.badge && shelf.layout !== 'landscape'}<span class="badge">{item.badge}</span>{/if}
+                    {#if item.badge && shelf.layout !== 'landscape' && !item.rank}<span class="badge">{item.badge}</span>{/if}
                     {#if languageTag(item.language)}<span class="lang-tag">{languageTag(item.language)}</span>{/if}
                     {#if shelf.layout === 'landscape'}
                       <span class="caption"><strong>{item.title}</strong>{#if item.subtitle}<small>{item.subtitle}</small>{/if}</span>
@@ -860,6 +864,7 @@
                     {#if item.percent}<span class="progress"><span style:width={item.percent + '%'}></span></span>{/if}
                     {#if item.upNext}<span class="next">Siguiente</span>{/if}
                     {#if item.match != null && !item.percent}<span class="match-badge {matchTone(item.match)}">{item.match} %</span>{/if}
+                    {#if item.rank}<span class="rank">{item.rank}</span>{/if}
                     {#if item.vote === 2}<span class="vote love"><Icon name="star" size={22} stroke={2.6} /></span>{:else if item.vote === 1}<span class="vote like"><Icon name="check" size={24} stroke={3} /></span>{:else if item.vote === -1}<span class="vote dislike"><Icon name="minus" size={24} stroke={3} /></span>{/if}
                   </span>
                 </button>
@@ -1054,6 +1059,7 @@
   .lang-tag{position:absolute;right:10px;bottom:12px;padding:3px 9px;border-radius:6px;background:rgba(0,0,0,.78);font-size:16px;font-weight:800;letter-spacing:.5px;color:#fff}
   .landscape .lang-tag{bottom:auto;top:46px}
   .pill.lang{background:rgba(255,255,255,.16);color:#fff}
+  .rank{position:absolute;left:8px;top:4px;font-size:54px;line-height:1;font-weight:900;color:#fff;-webkit-text-stroke:2px #000;text-shadow:0 2px 8px rgba(0,0,0,.8)}
   .match-badge.high{color:#46d369}.match-badge.mid{color:#f5c518}.match-badge.low{color:#bdbdbd}
   .landscape .match-badge{left:auto;right:10px;bottom:auto;top:10px}
   .vote{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.5)}

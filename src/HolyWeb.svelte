@@ -29,7 +29,7 @@
   const img = url => (url ? `${apiBase}/holy-api/img?u=${encodeURIComponent(url)}` : '');
   const sourceName = id => data.sources.find(source => source.id === id)?.name || '';
   const hasVersions = item => !!data.sources.find(source => source.id === item?.source)?.versions;
-  const plainItem = item => { const payload = { ...item }; for (const key of ['score', 'reason', 'percent', 'resume', 'layout', 'match', 'matchReason', 'vote']) delete payload[key]; return payload; };
+  const plainItem = item => { const payload = { ...item }; for (const key of ['score', 'reason', 'percent', 'resume', 'layout', 'match', 'matchReason', 'vote', 'rank', 'probability']) delete payload[key]; return payload; };
   const profile = $derived(taste || data.taste || null);
 
   $effect(() => {
@@ -481,6 +481,7 @@
                   {#if shelf.layout === 'landscape'}<span class="caption"><strong>{item.title}</strong>{#if item.subtitle}<small>{item.subtitle}</small>{/if}</span>{/if}
                   {#if item.percent}<span class="progress"><span style:width={item.percent + '%'}></span></span>{/if}
                   {#if item.match != null && !item.percent}<span class="match-badge {matchTone(item.match)}">{item.match}%</span>{/if}
+                  {#if item.rank}<span class="rank">{item.rank}</span>{/if}
                   {#if item.vote === 2}<span class="vote love"><Icon name="star" size={14} stroke={2.6} /></span>{:else if item.vote === 1}<span class="vote like"><Icon name="check" size={14} stroke={3} /></span>{:else if item.vote === -1}<span class="vote dislike"><Icon name="minus" size={14} stroke={3} /></span>{/if}
                 </span>
                 {#if shelf.layout !== 'landscape'}<span class="title-line">{item.title}</span>{/if}
@@ -662,6 +663,7 @@
   .progress{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.25)}
   .progress span{display:block;height:100%;background:var(--red)}
   .match-badge{position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.72);font-size:10px;font-weight:800}
+  .rank{position:absolute;left:6px;bottom:2px;font-size:30px;line-height:1;font-weight:900;color:#fff;-webkit-text-stroke:1px #000;text-shadow:0 1px 6px rgba(0,0,0,.8)}
   .match-badge.high{color:#46d369}.match-badge.mid{color:#f5c518}.match-badge.low{color:#a3a3a3}
   .vote{position:absolute;bottom:6px;right:6px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.72)}
   .vote.love{color:#f5c518}.vote.like{color:#46d369}.vote.dislike{color:#ff5a52}

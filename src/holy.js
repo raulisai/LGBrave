@@ -70,6 +70,8 @@ export function dedupeRows(rows, { limit = 40, least = 5 } = {}) {
   }
   return out;
 }
+// Ranks 1…n again after filtering a ranking, with the reason the TV shows («2. 81 % · Con Tom Holland…»).
+export const renumber = items => items.map((item, index) => (item.rank ? { ...item, rank: index + 1, reason: index + 1 + '. ' + item.match + ' %' + (item.matchReason ? ' · ' + item.matchReason : '') } : item));
 export function sectionRows(data, section) {
   const rows = Array.isArray(data?.rows) ? data.rows : [];
   const best = Array.isArray(data?.best) ? data.best : [];
@@ -79,7 +81,9 @@ export function sectionRows(data, section) {
   const out = [];
   const pick = id => rows.find(row => row.id === id)?.items.filter(item => item.kind === section) || [];
   if (pick('continue').length) out.push({ id: 'continue', title: 'Continuar viendo', items: pick('continue') });
-  if (pick('foryou').length) out.push({ id: 'foryou', title: 'Recomendado para ti', items: pick('foryou') });
+  // «Tu ranking» keeps its order by probability and is numbered again within the section (1, 2, 3…).
+  const ranking = rows.find(row => row.id === 'foryou');
+  if (pick('foryou').length) out.push({ id: 'foryou', title: ranking?.title || 'Recomendado para ti', ranked: !!ranking?.ranked, items: ranking?.ranked ? renumber(pick('foryou')) : pick('foryou') });
   // «Porque viste…» and the owner's actors and directors, with this kind's titles.
   out.push(...rows.filter(row => row.id?.startsWith('because-') || row.group === 'people').map(row => ({ ...row, items: row.items.filter(item => item.kind === section) })));
   if (pick('anime-airing').length) out.push({ id: 'anime-airing', title: 'Anime en emisión', items: pick('anime-airing') });
@@ -160,8 +164,20 @@ export function bestResults(groups, query, preferred = {}) {
     if (score >= 2 && item.url && !seen.has(item.url) && seen.add(item.url)) found.push({ item, score, order, index });
   }));
   const own = item => (preferred[item.kind] === item.source ? 1 : 0);
+  // One card per film: the same film on four sites (or three YouTube uploads) would hide its sequels;
+  // the site rows below still show every copy. An undated copy goes with a dated one of that name.
+  // «Iron man - El hombre de hierro» is Cuevana's «Iron Man»: the name before « - » counts. Shows keep
+  // a card per site (One Piece on JKAnime and on Cuevana: other languages, other episodes).
+  const work = item => compact(String(item.title || '').split(/\s[-–]\s/)[0]) + '|movie';
+  const kept = new Set();
   return found.sort((a, b) => b.score - a.score || own(b.item) - own(a.item) || !!b.item.isShow - !!a.item.isShow || a.order - b.order || a.index - b.index)
-    .slice(0, 12).map(entry => entry.item);
+    .filter(({ item }) => {
+      if (item.kind !== 'movie') return true;
+      const year = String(item.year || '');
+      if (kept.has(work(item) + '|' + year) || (!year && [...kept].some(key => key.startsWith(work(item) + '|')))) return false;
+      kept.add(work(item) + '|' + year);
+      return true;
+    }).slice(0, 12).map(entry => entry.item);
 }
 
 // A show's seasons (or blocks of episodes) as wide rows of playable episodes.

@@ -561,6 +561,20 @@
       ]
     },
     {
+      "id": "newer-holy-on-tv",
+      "scope": "controlled",
+      "sources": [],
+      "description": "Una computadora con Holy más antiguo que el instalado en la TV sirve la pantalla de la TV (copia SFTP de solo lectura) en vez de la propia al volver de un vídeo; los campos del perfil que no conoce («Mi cola» de la Mac 0.9.31) vuelven intactos al perfil de la TV y a la sincronización directa; «Mi cola» responde 501 con motivo. Sin TV ni Internet.",
+      "evidence": [
+        "scripts/holy/home-version.mjs",
+        "desktop/shared/profile-state.mjs",
+        "docs/HOLY-VERSION-TV-20261111.md"
+      ],
+      "tests": [
+        "scripts/test-newer-holy.mjs"
+      ]
+    },
+    {
       "id": "cuevana-domain-rotation",
       "scope": "controlled",
       "sources": [

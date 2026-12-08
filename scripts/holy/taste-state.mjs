@@ -5,6 +5,27 @@ export const tasteKey = item => [normalizeTaste(item?.title) || item?.show || it
 export function publicTasteURL(value) {
   try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password&&![...url.searchParams.keys()].some(key=>/token|auth|password|secret|signature|session|api.?key/i.test(key))?url.origin+url.pathname+url.search:'';}catch{return '';}
 }
+// Fields a newer Holy keeps in the shared profile (e.g. «Mi cola» from the Mac's 0.9.30+). They are
+// never interpreted here, only kept as they came, so an older computer syncing never erases them.
+// Signed links and credentials still never travel: such a field is dropped whole.
+export const FOREIGN_LIMITS = { keys: 24, bytes: 262144 };
+const FOREIGN_KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+const SENSITIVE_NAME = /token|auth|password|secret|signature|session|api.?key|cookie|credential/i;
+const SENSITIVE_TEXT = /[?&][^=&"\s]*(token|auth|password|secret|signature|session|api.?key)[^=&"\s]*=|:\/\/[^/"\s@]+:[^/"\s@]*@/i;
+export function cleanForeign(value, known = new Set()) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const kept = {};
+  let bytes = 0, count = 0;
+  for (const [key, item] of Object.entries(value)) {
+    if (known.has(key) || !FOREIGN_KEY.test(key) || SENSITIVE_NAME.test(key) || item === undefined || typeof item === 'function') continue;
+    let text;
+    try { text = JSON.stringify(item); } catch { continue; }
+    if (text === undefined || SENSITIVE_TEXT.test(text)) continue;
+    if (++count > FOREIGN_LIMITS.keys || (bytes += text.length) > FOREIGN_LIMITS.bytes) break;
+    kept[key] = JSON.parse(text);
+  }
+  return kept;
+}
 export const prefKey = pref => pref.type + '|' + normalizeTaste(pref.type === 'genre' ? genreLabel(pref.name) : pref.name);
 const stamp = value => Number.isFinite(value) && value >= 0 ? Math.min(value, 31536000000000) : 0;
 export function cleanLanguages(value) {
@@ -43,7 +64,10 @@ export function mergeLibraryState(left, right) {
   const survives = (item, key, removed, field) => (!tasteMeta.resetAt || item[field] > tasteMeta.resetAt) && (!removed[key] || item[field] > removed[key]);
   const languageItems=newest([...Object.entries(cleanLanguages(left.languages)),...Object.entries(cleanLanguages(right.languages))].map(([key,item])=>({key,...item})),item=>item.key,'at');
   const languages=Object.fromEntries(languageItems.filter(item=>!tasteMeta.removedLanguages[item.key]||item.at>tasteMeta.removedLanguages[item.key]).slice(0,300).map(({key,...item})=>[key,item]));
-  return { tasteMeta, languages,
+  // Unknown fields: the incoming copy (from the computer that understands them) wins.
+  const foreign = { ...cleanForeign(left.foreign), ...cleanForeign(right.foreign) };
+  const foreignMeta = { ...cleanForeign(left.foreignMeta), ...cleanForeign(right.foreignMeta) };
+  return { tasteMeta, languages, ...(Object.keys(foreign).length ? { foreign } : {}), ...(Object.keys(foreignMeta).length ? { foreignMeta } : {}),
     votes: keepGenres(newest([...(left.votes || []), ...(right.votes || [])], tasteKey, 'at').filter(item => survives(item, tasteKey(item), tasteMeta.removedVotes, 'at')).slice(0, 500), [...(left.votes || []), ...(right.votes || [])], tasteKey),
     prefs: newest([...(left.prefs || []), ...(right.prefs || [])], prefKey, 'at').filter(item => survives(item, prefKey(item), tasteMeta.removedPrefs, 'at')).slice(0, 1000),
     entries: keepGenres(newest([...(left.entries || []), ...(right.entries || [])], item => item.key, 'updatedAt').filter(item => !tasteMeta.removedEntries[item.key] || item.updatedAt > tasteMeta.removedEntries[item.key]).slice(0, 300), [...(left.entries || []), ...(right.entries || [])], item => item.key),

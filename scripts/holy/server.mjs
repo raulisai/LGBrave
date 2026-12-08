@@ -346,6 +346,10 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
           else throw Error('Acción desconocida.');
           res.end(JSON.stringify({ ok: true, ...list() }));
         } catch (error) { res.writeHead(400).end(JSON.stringify({ ok: false, error: error.message })); }
+      } else if (url.pathname === '/holy-api/queue') {
+        // «Mi cola» arrived with a newer Holy (the Mac's 0.9.30+) that this computer's code does not
+        // have yet. Say so on the TV instead of a bare 404; its saved queue is kept untouched.
+        res.writeHead(501, { 'Content-Type': 'application/json' }).end(JSON.stringify({ ok: false, error: 'esta computadora aún no tiene «Mi cola»; trae los cambios de la Mac (git pull) para usarla aquí' }));
       } else if (url.pathname === '/holy-api/refresh' && req.method === 'POST') {
         catalog.refresh().catch(() => {});
         res.end('{"ok":true}');
@@ -354,7 +358,8 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
         // «sandbox» keeps a script inside a hostile SVG from running if someone opens the picture itself.
         res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=604800, immutable', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }).end(body);
       } else if (url.pathname.startsWith(HOME_PATH)) {
-        const base = resolve(root);
+        // `root` may follow the newest Holy screen (this build or the TV's; see home-version.mjs).
+        const base = resolve(typeof root === 'function' ? root() : root);
         const path = safePath(base, url.pathname.slice(HOME_PATH.length) || 'index.html');
         if (!path) { res.writeHead(403).end(); return; }
         res.setHeader('Content-Type', TYPES[extname(path)] || 'application/octet-stream');

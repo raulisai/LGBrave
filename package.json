@@ -39,6 +39,7 @@
     "holy:errors": "node scripts/holy/playback-report.mjs",
     "anime:classics:update": "node scripts/update-anime-classics.mjs",
     "holy:taste-eval": "node scripts/eval-holy-taste.mjs",
+    "holy:model-eval": "node scripts/eval-holy-model.mjs",
     "holy:autostart": "node scripts/holy/autostart.mjs",
     "windows:install": "node scripts/install-windows-app.mjs",
     "holy:tastes": "node scripts/holy/taste-transfer.mjs",
@@ -51,7 +52,8 @@
     "playback:probe": "node scripts/probe-playback-sources.mjs",
     "prepackage": "npm run playback:check",
     "prepackage:holy": "npm run playback:check",
-    "prewindows:install": "npm run playback:check"
+    "prewindows:install": "npm run playback:check",
+    "holy:copies": "node scripts/audit-holy-copies.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.1",

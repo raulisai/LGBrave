@@ -7,6 +7,7 @@ import { entryKey, titleKey, nextEpisode } from './library.mjs';
 import { matchVersion, publicVersion, targetMatchesLanguage } from './versions.mjs';
 import { KnownLists, BEST } from './known-lists.mjs';
 import { Credits } from './credits.mjs';
+import { FilmNames } from './film-names.mjs';
 
 // The newest titles from the owner's sites, refreshed on the Mac every half hour.
 // Details (genres, synopsis, show page) are cached per page: they rarely change.
@@ -59,20 +60,24 @@ export const PREFERRED = { anime: 'jkanime' };
 // Which of the owner's sites carry each kind of title (for finding a title elsewhere).
 // Pages of the retired public catalogue (its titles lived at imdb.com): their cached details go too.
 const imdbPage = key => key.startsWith('https://www.imdb.com/title/');
-const KIND_SITES = { movie: ['cuevana', 'repelishd', 'doramasflix'], series: ['cuevana'], anime: ['jkanime', 'animeyt'], dorama: ['doramasflix', 'doramasmp4', 'asialiveaction', 'doramasflixbeer'] };
+export const KIND_SITES = { movie: ['cuevana', 'repelishd', 'doramasflix'], series: ['cuevana'], anime: ['jkanime', 'animeyt'], dorama: ['doramasflix', 'doramasmp4', 'asialiveaction', 'doramasflixbeer'] };
 const plain = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' y ').replace(/[^a-z0-9]+/g, ' ').trim();
 // Same work on two sites: same title (or the same main title before «:»), and close years when both say.
 export function sameTitle(a, b) {
   const [x, y] = [plain(a?.title), plain(b?.title)];
   if (!x || !y) return false;
-  const main = value => plain(String(value).split(/[:(]/)[0]);
-  const close = !(Number(a?.year) > 1900 && Number(b?.year) > 1900) || Math.abs(Number(a.year) - Number(b.year)) <= 1;
-  // Films match on their main title. Shows split into arcs share it too («Tokyo Revengers: A» ≠ «: B»),
-  // so a show only matches when one side is the bare main title («One Piece» = «One Piece: Arco de Elbaph»);
-  // the episode number then decides.
+  // The main title ends at «:», «(» or « - » («Iron man - El hombre de hierro» is Cuevana's «Iron Man»).
+  const main = value => plain(String(value).split(/[:(]|\s[-–]\s/)[0]);
+  const dated = Number(a?.year) > 1900 && Number(b?.year) > 1900;
+  const close = !dated || Math.abs(Number(a.year) - Number(b.year)) <= 1;
+  // Films match on their main title only when they say the very same year: «Iron Man: El invencible»
+  // (2007, animated) is not «Iron Man» (2008). An undated side («Hope» in DoramasFlix's slider) still
+  // matches; the relay then checks the copy's length (holy-bridge `copy-mismatch`).
+  // Shows split into arcs share it too («Tokyo Revengers: A» ≠ «: B»), so a show only matches when
+  // one side is the bare main title («One Piece» = «One Piece: Arco de Elbaph»); the episode then decides.
   if (x === y) return close;
   if (main(a.title).length < 4 || main(a.title) !== main(b.title)) return false;
-  if (a?.kind === 'movie' && b?.kind === 'movie') return close;
+  if (a?.kind === 'movie' && b?.kind === 'movie') return !dated || Number(a.year) === Number(b.year);
   return close && (x === main(a.title) || y === main(b.title));
 }
 const sameKind = (a, b) => a.kind === b.kind || (['series', 'dorama'].includes(a.kind) && ['series', 'dorama'].includes(b.kind));
@@ -110,7 +115,7 @@ export function factsFor(items, { credits, lists, withId = item => item }) {
 }
 export class Catalog {
   // knownLists: award and chart lists; credits: who is in each title (both null in tests that do not want them).
-  constructor({ file = '.local/holy-catalog.json', detailsFile = '.local/holy-details.json', connectors = CONNECTORS, fetch = fetchText, log = () => {}, diagnostics, knownLists, credits, sites = null, probe = fetch === fetchText ? playerGone : null } = {}) {
+  constructor({ file = '.local/holy-catalog.json', detailsFile = '.local/holy-details.json', connectors = CONNECTORS, fetch = fetchText, log = () => {}, diagnostics, knownLists, credits, names, sites = null, probe = fetch === fetchText ? playerGone : null } = {}) {
     this.probe = probe;
     // A site that moved is asked at its new address and read as the original (site-registry.mjs).
     this.sites = sites?.attach(connectors) || null;
@@ -118,6 +123,8 @@ export class Catalog {
     Object.assign(this, { file, detailsFile, connectors, fetch, log, diagnostics });
     this.knownLists = knownLists === undefined ? (file === '.local/holy-catalog.json' ? new KnownLists({ log }) : null) : knownLists;
     this.credits = credits === undefined ? (file === '.local/holy-catalog.json' ? new Credits({ log }) : null) : credits;
+    // A film's other names (Wikidata), to find its copy on a site that titles it otherwise.
+    this.names = names === undefined ? (file === '.local/holy-catalog.json' ? new FilmNames() : null) : names;
     const data = load(file) || {};
     this.items = (Array.isArray(data.items) ? data.items : []).filter(valid).filter(item => !RETIRED_SOURCES.has(item.source)).map(cleanItem);
     this.updatedAt = Number(data.updatedAt) || 0;
@@ -514,6 +521,23 @@ export class Catalog {
     return known ? known.genres : this.genresOf(item);
   }
   // kind: look for it as this kind (an anime filed as a series is searched on the anime sites).
+  // The copy of a film on site `id` under another of its names (Wikidata: «Gladiator» → «Gladiador»):
+  // first among the results already read, then asking the site for up to two of those names. The year
+  // must be the same or one off (sites date a film by its premiere or its release); null when none.
+  async byOtherName(item, id, results = []) {
+    const names = this.names ? await this.names.of(this.withId(item)).catch(() => []) : [];
+    if (!names.length) return null;
+    const known = new Set(names), year = Number(item.year) || 0;
+    const fits = result => result.kind === 'movie' && !result.isShow && known.has(plain(result.title)) && (!year || !Number(result.year) || Math.abs(Number(result.year) - year) <= 1);
+    const close = list => list.filter(fits).sort((a, b) => Math.abs((Number(a.year) || year) - year) - Math.abs((Number(b.year) || year) - year))[0] || null;
+    let match = close(results);
+    const asked = plain(String(item.title || '').split(/[:(]/)[0]);
+    for (const name of names.filter(name => name !== asked && !name.startsWith(asked + ' ')).slice(0, 2)) {
+      if (match) break;
+      match = close(await this.search(id, name.slice(0, 40)).catch(() => []));
+    }
+    return match;
+  }
   async elsewhere(item, tried = new Set(), { only, kind } = {}) {
     if (kind) item = { ...item, kind };
     const found = [];
@@ -524,7 +548,8 @@ export class Catalog {
     const query = String(item.title || '').split(/[:(]/)[0].trim().slice(0, 40);
     for (const id of KIND_SITES[item.kind] || []) {
       if (tried.has(id) || !allowed(id) || query.length < 2) continue;
-      const results = await this.search(id, query).catch(() => []);
+      // A site that fails once (slow, busy) is asked again before it is given up.
+      const results = await this.search(id, query).catch(() => new Promise(resolve => setTimeout(resolve, this.retryAfter ?? 1500)).then(() => this.search(id, query))).catch(() => []);
       for (const result of results.filter(result => sameTitle(item, result)).slice(0, 2)) {
         if (!result.isShow) { if (item.kind === 'movie' || sameEpisode(wanted, episodeOf(result))) add(result); continue; }
         if (item.kind === 'movie' || !wanted.episode) continue;
@@ -538,6 +563,8 @@ export class Catalog {
         const match = seasons.flatMap(season => season.episodes).find(entry => sameEpisode(wanted, { season: entry.season, episode: entry.episode }));
         if (match) add({ ...result, url: match.url, episode: match.episode, subtitle: match.label, isShow: false });
       }
+      // A film this site does not have by that name: by its other names, the same year.
+      if (item.kind === 'movie' && !found.some(copy => copy.source === id)) add(await this.byOtherName(item, id, results));
     }
     // Exact titles before «main title» matches; then the closest year (or the newest when unknown).
     const exact = other => Number(plain(other.title) === plain(item.title));
@@ -550,7 +577,8 @@ export class Catalog {
   // (Holy's consensus, awards, critics, decades and countries). The TV and the web show each title
   // once per page (`dedupeRows` in src/holy.js), so rows here may share titles.
   home(library) {
-    library.learnCatalogue?.(this.items, this.version);
+    // The lists' titles the ranking can show join the model's sample (only those with genres: see Library.ranking).
+    library.learnCatalogue?.(this.items, this.version + ':' + (this.knownLists?.stamp || 0), (this.knownLists?.foundItems() || []).filter(item => item.genres?.length));
     library.learnFacts?.(this.facts(), this.version + ':' + (this.credits?.version || 0) + ':' + (this.knownLists?.stamp || 0));
     this.library = library;
     // The owner's favourite people get their own rows; their films are read once from Wikidata.
@@ -584,7 +612,10 @@ export class Catalog {
     // Well-known lists (awards, critics, AniList charts, the owner's people) over this catalogue;
     // how acclaimed a title is already counts in its match (`Library.learnFacts`).
     const listRows = this.knownLists ? this.knownLists.rows(score(this.items)) : [];
-    const forYou = library.recommend(once(interleave(movies, perSite('anime'), perSite('dorama'), by('series'))), 30);
+    // With the learned model (taste-model.mjs) this is «Tu ranking»: numbered by the probability of
+    // liking each title, among the catalogue and the lists' titles found on the sites.
+    const forYou = library.recommend(once([...interleave(movies, perSite('anime'), perSite('dorama'), by('series')), ...(this.knownLists?.foundItems() || [])]), 30);
+    const ranked = forYou.some(item => item.rank);
     // «Porque viste…»: what is most like two titles the owner recently enjoyed (genres, saga, people),
     // among the catalogue and the lists' titles found on the sites.
     const found = this.knownLists?.foundItems() || [];
@@ -594,7 +625,7 @@ export class Catalog {
     const people = listRows.filter(row => row.group === 'people' && row.owned >= 3);
     const rows = [
       { id: 'continue', title: 'Continuar viendo', items: score(continuing) },
-      { id: 'foryou', title: 'Recomendado para ti', items: forYou.map(item => ({ ...item, vote: library.voteOf(item) })) },
+      { id: 'foryou', title: ranked ? 'Tu ranking · lo más probable que te guste' : 'Recomendado para ti', ranked, items: forYou.map(item => ({ ...item, vote: library.voteOf(item) })) },
       ...because, ...people,
       { id: 'movies', title: 'Películas recién llegadas', items: score(movies.slice(0, 40)) },
       { id: 'anime', title: 'Anime · nuevos episodios', items: score(once(playable(perSite('anime'))).slice(0, 40)) },

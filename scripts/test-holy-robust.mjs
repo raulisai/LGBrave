@@ -8,6 +8,8 @@ import { doramasflix, asialiveaction, animeyt, flight, flixHost, rankFlixLinks }
 import { CONNECTORS } from './holy/connectors.mjs';
 import { Library, entryKey as entryKeyOf } from './holy/library.mjs';
 import { Catalog, sameTitle, episodeOf, sameEpisode } from './holy/catalog.mjs';
+import { FilmNames } from './holy/film-names.mjs';
+import { judge } from './audit-holy-copies.mjs';
 import { HolyBridge } from './holy/holy-bridge.mjs';
 import { resumeSource } from './holy/page-scripts.mjs';
 import {origin, HOME_PATH, PORT} from './holy/config.mjs';
@@ -438,6 +440,47 @@ try {
     assert.deepEqual(episode.map(entry => [entry.url, entry.isShow]), [['https://animeyt.example/1180/', false]]);
   });
 
+  await check('Relevo con todas las copias (auditoría real del 03/12): otro nombre del mismo año, un sitio que falla una vez y nunca otra película', async () => {
+    // What the sites answered for these titles on 03/12 (npm run holy:copies over 260 films).
+    const answers = {
+      cuevana: { gladiator: [{ title: 'Gladiator Underground', year: '2025' }, { title: 'Gladiator II', year: '2024' }, { title: 'Gladiador', year: '1992' }], gladiador: [{ title: 'Gladiador', year: '2000' }],
+        'iron man': [{ title: 'Iron Man: El invencible', year: '2007' }, { title: 'Iron Man: La rebelión del technivoro', year: '2013' }, { title: 'Iron Man 2', year: '2010' }, { title: 'Iron man - El hombre de hierro', year: '2008' }] },
+      repelishd: { 'todo en todas partes al mismo tiempo': [{ title: 'Todo a la vez en todas partes', year: '2022' }], viva: [{ title: 'Viva', year: '2026' }, { title: '¡Viva la vida!', year: '2025' }] }
+    };
+    let failures = 1;
+    const fake = id => ({ id, name: id, site: `https://${id}.example/`, parseHome: () => [], search: async query => {
+      if (id === 'repelishd' && query === 'Viva' && failures-- > 0) throw Error('tardó demasiado en buscar');
+      return (answers[id]?.[query.toLowerCase()] || []).map(entry => ({ ...entry, source: id, kind: 'movie', url: `https://${id}.example/${encodeURIComponent(entry.title + entry.year)}` }));
+    } });
+    // Other names as Wikidata gives them (plain), for the film of that year only.
+    const names = { of: async item => ({ 'gladiator|2000': ['el gladiador', 'gladiador'], 'todo en todas partes al mismo tiempo|2022': ['everything everywhere all at once', 'todo a la vez en todas partes'] })[item.title.toLowerCase() + '|' + item.year] || [] };
+    const catalog = new Catalog({ file: join(directory, 'n.json'), detailsFile: join(directory, 'nd.json'), fetch: async () => '', names, connectors: [fake('cuevana'), fake('repelishd'), fake('doramasflix')] });
+    catalog.retryAfter = 0;
+    const copies = async (title, year, source) => (await catalog.elsewhere({ source, kind: 'movie', title, year, url: `https://${source}.example/own` }, new Set([source]))).map(entry => `${entry.title} (${entry.year}) ${entry.source}`);
+    assert.deepEqual(await copies('Gladiator', '2000', 'repelishd'), ['Gladiador (2000) cuevana'], 'el Gladiador de 1992 no es el de 2000');
+    assert.deepEqual(await copies('Todo en todas partes al mismo tiempo', '2022', 'cuevana'), ['Todo a la vez en todas partes (2022) repelishd']);
+    assert.deepEqual(await copies('Iron Man', '2008', 'repelishd'), ['Iron man - El hombre de hierro (2008) cuevana'], 'ni la animada de 2007 ni la de 2013');
+    assert.deepEqual(await copies('Viva', '2026', 'cuevana'), ['Viva (2026) repelishd'], 'RePelisHD falló una vez y se le volvió a preguntar');
+    // The audit's own verdicts.
+    const film = { title: 'Iron Man', year: '2008', kind: 'movie', url: 'u' };
+    assert.deepEqual(judge(film, [{ title: 'Iron Man: El invencible', year: '2007' }], []).wrong.length, 1);
+    assert.deepEqual(judge({ title: 'Gladiator', year: '2000' }, [{ title: 'Gladiador', year: '2000' }], [], ['gladiador']).wrong.length, 0);
+    assert.deepEqual(judge({ title: 'Viva', year: '2026', url: 'a' }, [], [{ title: 'Viva', year: '2026', kind: 'movie', url: 'b' }]).missed.length, 1);
+  });
+
+  await check('Nombres de una película en Wikidata: la del mismo año; dos homónimas sin año, ninguna; guardados', async () => {
+    let asked = 0;
+    const row = (year, names) => ({ first: { value: String(year) }, names: { value: names.join('|') } });
+    const fetch = async () => { asked++; return Response.json({ results: { bindings: [row(2000, ['Gladiator', 'El Gladiador', 'Gladiador']), row(1992, ['Gladiator']), row(1938, ['The Gladiator', 'Gladiator'])] } }); };
+    const names = new FilmNames({ file: join(directory, 'names.json'), fetch });
+    assert.deepEqual(await names.of({ title: 'Gladiator', year: '2000', kind: 'movie' }), ['el gladiador', 'gladiador']);
+    assert.deepEqual(await names.of({ title: 'Gladiator', year: '', kind: 'movie' }), []);
+    assert.deepEqual(await names.of({ title: 'Gladiator', year: '2000', kind: 'anime' }), []);
+    assert.equal(asked, 2);
+    assert.deepEqual(await new FilmNames({ file: join(directory, 'names.json'), fetch }).of({ title: 'Gladiator', year: '2000', kind: 'movie' }), ['el gladiador', 'gladiador']);
+    assert.equal(asked, 2, 'lo guardado no se vuelve a pedir');
+  });
+
   await check('One Piece: la serie primero al buscar, «Anime en emisión» y el anime que Cuevana llama serie va a JKAnime', async () => {
     // Search: the series named exactly that first (JKAnime for anime); LEGO ONE PIECE only «contains» it.
     const groups = [
@@ -446,6 +489,16 @@ try {
       { items: [{ title: 'One Piece Film Z', url: 'https://jk.example/z/', kind: 'anime', source: 'jkanime', isShow: true }, { title: 'One Piece', url: 'https://jk.example/op/', kind: 'anime', source: 'jkanime', isShow: true }] }];
     assert.deepEqual(bestResults(groups, 'onepiece', { anime: 'jkanime' }).map(item => item.url), ['https://jk.example/op/', 'https://c.example/op2', 'https://jk.example/z/', 'https://c.example/heroines']);
     assert.deepEqual([searchScore({ title: 'One Piece' }, 'ONE  piece!'), searchScore({ title: 'LEGO ONE PIECE' }, 'one piece'), searchScore({ title: 'x' }, '')], [3, 1, 0]);
+    // Iron Man (2008, 2 h 06) stalled on RePelisHD and was relayed to Cuevana's animated «Iron Man: El
+    // invencible» (2007, 83 min): a film's subtitle only matches with the very same year, and Cuevana's
+    // «Iron man - El hombre de hierro» is the film itself.
+    const ironMan = { title: 'Iron Man', year: '2008', kind: 'movie' };
+    assert.deepEqual([['Iron Man: El invencible', '2007'], ['Iron Man: La rebelión del technivoro', '2013'], ['Iron Man 2', '2010'], ['Iron man - El hombre de hierro', '2008']]
+      .map(([title, year]) => sameTitle(ironMan, { title, year, kind: 'movie' })), [false, false, false, true]);
+    // «Mejores resultados»: one card per film, so the sequels are not pushed out by copies of the first.
+    const ironCopies = [{ items: [{ title: 'Iron Man', year: '2008', kind: 'movie', url: 'https://r/1', source: 'repelishd' }, { title: 'Iron Man 2', year: '2010', kind: 'movie', url: 'https://r/2', source: 'repelishd' }] },
+      { items: [{ title: 'Iron man - El hombre de hierro', year: '2008', kind: 'movie', url: 'https://c/1', source: 'cuevana' }, { title: 'Iron Man', kind: 'movie', url: 'https://y/1', source: 'youtube' }] }];
+    assert.deepEqual(bestResults(ironCopies, 'iron man').map(item => item.url), ['https://r/1', 'https://r/2']);
     // JKAnime's schedule: airing shows with their latest episode.
     const schedule = `<div title="One Piece" class='box img'><div class="boxx"><a href="https://jkanime.net/one-piece/"><img title="One Piece" src="https://cdn.jkdesa.com/op.jpg"></a></div><a class="shadowTitle" href="https://jkanime.net/one-piece/"><h3>One Piece</h3></a><div class="last"><a href="https://jkanime.net/one-piece/"><span>Último capítulo: 1180 </span><time>hace 3 semanas </time></a></div></div>
 <div title="Psyren" class='box img'><div class="boxx"><a href="https://jkanime.net/psyren/"><img title="Psyren" src="https://cdn.jkdesa.com/p.jpg"></a></div><h3>Psyren</h3><span>Último capítulo: 3 </span><time>hace 11 horas </time></div>`;

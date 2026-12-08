@@ -46,7 +46,7 @@ export async function status({probe = false} = {}) {
   const friendlyHost = localName();
   const web = {running:!!live && webBuilt, built:webBuilt, url:`http://${lanAddress()}:${PORT}/`, friendlyUrl:friendlyHost?`http://${friendlyHost}:${PORT}/`:''};
   return {...live,state,profileContext:{mismatch,known:!!live?.context?.id},error:state==='standby'?'':live?.error||'',...(state==='standby'?{standbyReason:live?.error||'',checks:[label]}:{}),repairNeeded,label,running:!!live,host:lanAddress(),tv,web,
-    playbackIncident,checks:[...(state==='standby'?[label]:live?.checks||[]),...(playbackIncident?[describePlaybackExit(playbackIncident)+' · El minuto está guardado; revisar el registro.']:[])],
+    playbackIncident,checks:[...(state==='standby'?[label]:live?.checks||[]),...(live?.homeNotice?[live.homeNotice]:[]),...(playbackIncident?[describePlaybackExit(playbackIncident)+' · El minuto está guardado; revisar el registro.']:[])],
     ...(probe ? {tvReachable:!!tv.host && await tcpOpen(tv.host,tv.port,1200)} : {}),
     build:{luma:existsSync(join(ROOT,'dist/index.html')),holy:existsSync(join(ROOT,'dist-holy/index.html')),holyWeb:webBuilt}, config:config(),
     history:live?.peerSync?.state==='synced'?'Gustos, historial, idiomas y progreso sincronizados entre tus computadoras por la red local.':

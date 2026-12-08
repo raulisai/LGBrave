@@ -1,7 +1,8 @@
 import {genreLabel} from '../../src/holy-genres.js';
-import { tasteKey, prefKey, publicTasteURL, cleanTasteMeta, cleanLanguages, mergeLibraryState, normalizeTaste } from './taste-state.mjs';
+import { tasteKey, prefKey, publicTasteURL, cleanTasteMeta, cleanLanguages, mergeLibraryState, normalizeTaste, cleanForeign } from './taste-state.mjs';
 import { readFileSync, mkdirSync, writeFileSync, renameSync, copyFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { TasteModel } from './taste-model.mjs';
 
 // What the owner watched, where they stopped, what they told Holy they like, and
 // what that says about their taste. Series (anime, doramas, shows) are kept per
@@ -67,6 +68,8 @@ export function likeness(a, b, { people = () => [], rarity = null } = {}) {
   const shared = people(b).filter(person => names.has(person.name)).length;
   return Math.min(1, 0.55 * genres + 0.5 * saga + 0.25 * Math.min(2, shared) + (a.kind === b.kind ? 0.1 : 0));
 }
+// «dragon ball» for «Dragon Ball Z: Plan…» and «Dragon Ball Movie 3»: a looser saga, for the ranking's variety.
+export const franchiseOf = item => normalizeTaste(String(item?.title || '').split(/\s*:\s*|\s+[-–—]\s+|\s*\(/)[0]).split(' ').filter(word => word.length > 1).slice(0, 2).join(' ') || titleKey(item);
 const saturate = value => (value >= 0 ? 1 : -1) * (1 - Math.exp(-Math.abs(value) / 1.5));
 const BILLING = [1, 0.7, 0.5];
 const billing = person => (person.role === 'director' ? 0.8 : BILLING[person.order] ?? 0.4);
@@ -94,8 +97,47 @@ export class Library {
     this.tasteMeta = cleanTasteMeta(data.tasteMeta);
     // The language chosen for each series («Between Steps» in Latino, in Korean…), by show key.
     this.languages = cleanLanguages(data.languages);
+    // Fields a newer Holy added (kept untouched for it; see cleanForeign).
+    this.foreign = cleanForeign(data.foreign); this.foreignMeta = cleanForeign(data.foreignMeta);
     this.progressSamples = new Map();
     this.asked = data.asked && typeof data.asked === 'object' && !Array.isArray(data.asked) ? Object.fromEntries(Object.entries(data.asked).filter(([, at]) => Number.isFinite(at))) : {};
+    // The learned model (taste-model.mjs) for the owner's real library; tests and tools opt in with useModel.
+    this.model = file === '.local/holy-library.json' ? new TasteModel({ now }) : null;
+  }
+  useModel(model) { this.model = model || null; return this; }
+  // What the model needs to read a title: its people, awards, saga, and what the catalogue knows of
+  // it when the saved copy lacks genres, year or country (titles opened from a search).
+  modelContext() {
+    const version = this.version + ':' + this.rarityVersion + ':' + this.factsVersion;
+    if (this.contextCache?.version === version) return this.contextCache.context;
+    const sagas = new Map(), shared = new Map();
+    for (const item of [...this.entries, ...this.votes]) { const saga = sagaOf(item); if (saga && !sagas.has(saga.key)) sagas.set(saga.key, item.title); }
+    // A saga counts only when two different titles share it (One Piece and One Piece: Heroínas);
+    // alone it just names one title and the model would memorise it instead of learning.
+    for (const item of [...this.entries, ...this.votes, ...(this.catalogue || [])]) {
+      const saga = sagaOf(item);
+      if (saga) { if (!shared.has(saga.key)) shared.set(saga.key, new Set()); shared.get(saga.key).add(titleKey(item)); }
+    }
+    const index = this.catalogueIndex || new Map();
+    const saga = item => { const found = sagaOf(item); return found && shared.get(found.key)?.size >= 2 ? found : null; };
+    const context = { people: item => this.peopleIn(item), acclaim: item => this.acclaimIn(item), saga, sagaTitle: key => sagas.get(key) || '',
+      enrich: item => {
+        const known = index.get(titleKey(item));
+        if (!known) return item;
+        const fill = {};
+        for (const field of ['genres', 'studios']) if (!strings(item[field]).length && strings(known[field]).length) fill[field] = known[field];
+        for (const field of ['year', 'country', 'rating', 'language']) if (!item[field] && known[field]) fill[field] = known[field];
+        return Object.keys(fill).length ? { ...item, ...fill } : item;
+      } };
+    this.contextCache = { version, context };
+    return context;
+  }
+  // The trained model once it has learned enough (≥ 3 liked titles and the catalogue); else null and
+  // the hand-tuned affinity (`affinity` below) answers.
+  learned() {
+    if (!this.model || !this.catalogue?.length) return null;
+    this.model.update({ entries: this.entries, votes: this.votes, prefs: this.prefs }, { catalogue: this.catalogue, context: this.modelContext(), key: this.version + ':' + this.rarityVersion + ':' + this.factsVersion });
+    return this.model.ready ? this.model : null;
   }
   save() {
     this.version++;
@@ -105,7 +147,8 @@ export class Library {
     mkdirSync(dirname(this.file), { recursive: true });
     const temporary = this.file + '.tmp';
     for (const key of Object.keys(this.asked).slice(0, -200)) delete this.asked[key];
-    writeFileSync(temporary, JSON.stringify({ entries: this.entries, votes: this.votes, prefs: this.prefs, asked: this.asked, tasteMeta: this.tasteMeta, languages: this.languages }, null, 2) + '\n', { mode: 0o600 });
+    writeFileSync(temporary, JSON.stringify({ entries: this.entries, votes: this.votes, prefs: this.prefs, asked: this.asked, tasteMeta: this.tasteMeta, languages: this.languages,
+      ...(Object.keys(this.foreign || {}).length ? { foreign: this.foreign } : {}), ...(Object.keys(this.foreignMeta || {}).length ? { foreignMeta: this.foreignMeta } : {}) }, null, 2) + '\n', { mode: 0o600 });
     renameSync(temporary, this.file);
   }
   tasteStamp() { this.tasteMeta.clock = Math.max(this.now(), this.tasteMeta.clock + 1, ...this.entries.map(e=>(e.updatedAt||0)+1), ...this.votes.map(v=>v.at+1), ...this.prefs.map(p=>p.at+1)); return this.tasteMeta.clock; }
@@ -138,6 +181,8 @@ export class Library {
     });
     if (!entry) return null;
     this.progressSamples.set(key, { t: entry.t, d: entry.duration, at: this.now(), url: item.url });
+    // Opened from the ranking: the titles shown above it were passed over (a weak «no»).
+    if (!previous) this.model?.chose(item);
     this.entries = [entry, ...this.entries.filter(other => other.key !== key)];
     this.save();
     return entry;
@@ -259,10 +304,16 @@ export class Library {
   // How common each genre is in the catalogue (log of its rarity): watching «Drama», which is on a
   // third of all titles, says less about taste than watching «Música». Measured on the owner's own
   // history (`npm run holy:taste-eval`, 2026-11-03): with genres filled in, liked titles rose from 60th to 65th percentile.
-  learnCatalogue(items, version) {
+  // `extra`: more titles the ranking may show (the lists' titles found on the sites); they join the
+  // model's unlabeled sample, which must look like what it ranks, but not the genres' rarity.
+  learnCatalogue(items, version, extra = []) {
     if (this.rarityVersion === version) return;
     const counts = new Map();
     const list = Array.isArray(items) ? items : [];
+    // The catalogue as the model sees it: its unlabeled sample and the facts of saved titles.
+    this.catalogue = [...list, ...(Array.isArray(extra) ? extra : [])].filter(item => item?.title);
+    this.catalogueIndex = new Map();
+    for (const item of this.catalogue) if (!this.catalogueIndex.has(titleKey(item)) || (!this.catalogueIndex.get(titleKey(item)).genres?.length && item.genres?.length)) this.catalogueIndex.set(titleKey(item), item);
     for (const item of list) for (const name of new Set(strings(item?.genres).map(genreLabel))) counts.set(name, (counts.get(name) || 0) + 1);
     const mean = counts.size ? [...counts.values()].reduce((sum, count) => sum + Math.log((list.length + 1) / (count + 1)), 0) / counts.size : 1;
     // Scaled so an average genre keeps weight 1.
@@ -346,6 +397,17 @@ export class Library {
     if (!item) return { percent: null, reason: '' };
     const direct = this.voteOf(item);
     if (direct) return { percent: direct === 2 ? 99 : direct === 1 ? 90 : 5, reason: direct === 2 ? 'Lo marcaste: me encanta' : direct === 1 ? 'Lo marcaste: me gusta' : 'Lo marcaste: no es para mí' };
+    // The learned model: a probability of liking it, with the facts that raised it.
+    const learned = this.learned();
+    if (learned) {
+      const guess = learned.predict(item, this.modelContext());
+      return { percent: Math.max(1, Math.min(99, Math.round(guess.p * 100))), reason: guess.reason, probability: Math.round(guess.p * 1000) / 1000 };
+    }
+    return this.affinity(item, profile);
+  }
+  // The earlier hand-tuned affinity: the fallback, and the baseline the model is measured against.
+  affinity(item, profile = this.profile()) {
+    if (!item) return { percent: null, reason: '' };
     const global = profile;
     const scoped = item.kind ? this.profile(item.kind) : null;
     if (scoped?.signals >= 2) profile = scoped;
@@ -421,6 +483,8 @@ export class Library {
   }
   // Fresh titles not started yet, best match first; «Porque viste X» when a watched title shares genres.
   recommend(items, limit = 20) {
+    const learned = this.learned();
+    if (learned) return this.ranking(items, limit, learned);
     const profile = this.profile();
     if (profile.signals < 2) return [];
     const seen = new Set([...this.entries.map(entry => entry.key), ...this.votes.map(vote => vote.key)]);
@@ -454,6 +518,39 @@ export class Library {
     }
     return picked;
   }
+  // «Tu ranking»: unseen titles by the model's probability, highest first, numbered. At most two per
+  // franchise (first two words of the main title: «Dragon Ball …»); the order stays by probability.
+  ranking(items, limit = 20, learned = this.learned()) {
+    if (!learned) return [];
+    const context = this.modelContext();
+    const seen = new Set([...this.entries.map(entry => entry.key), ...this.votes.map(vote => vote.key)]);
+    const seenTitles = new Set([...this.entries, ...this.votes].map(titleKey));
+    // The same film under another name («Gladiator» rated, «Gladiador» on another site): same year and
+    // the same director or lead actor.
+    const work = item => { const year = String(item?.year || '').slice(0, 4); return year ? this.peopleIn(context.enrich(item)).filter(person => person.role === 'director' || person.order === 0).map(person => (item.kind === 'movie' ? 'movie' : 'show') + '|' + year + '|' + person.name) : []; };
+    const works = new Set([...this.entries, ...this.votes].flatMap(work));
+    const scored = [];
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!item || seen.has(entryKey(item)) || seenTitles.has(titleKey(item)) || this.voteOf(item) < 0 || work(item).some(key => works.has(key))) continue;
+      // Without genres there is nothing to judge it by (most lists' titles found by search, 2026-11-18): left out.
+      if (!strings(context.enrich(item).genres).length) continue;
+      seenTitles.add(titleKey(item));
+      scored.push({ item, ...learned.predict(item, context) });
+    }
+    scored.sort((a, b) => b.g - a.g);
+    const sagas = new Map(), picked = [];
+    for (const entry of scored) {
+      const saga = franchiseOf(entry.item);
+      if ((sagas.get(saga) || 0) >= 2) continue;
+      sagas.set(saga, (sagas.get(saga) || 0) + 1);
+      const rank = picked.length + 1, percent = Math.max(1, Math.min(99, Math.round(entry.p * 100)));
+      picked.push({ ...entry.item, rank, match: percent, probability: Math.round(entry.p * 1000) / 1000, matchReason: entry.reason, score: entry.g,
+        reason: rank + '. ' + percent + ' %' + (entry.reason ? ' · ' + entry.reason : '') });
+      if (picked.length >= limit) break;
+    }
+    learned.saw(picked);
+    return picked;
+  }
   favouriteGenres(limit = 3) { return [...this.profile().genres].filter(([, value]) => value > 0.3).slice(0, limit).map(([name]) => name); }
   // For the «Gustos» screen.
   summary() {
@@ -463,6 +560,13 @@ export class Library {
     return { model: 2, confidence: profile.signals >= 20 ? 'alta' : profile.signals >= 6 ? 'media' : 'inicial', scoreMeaning: 'Afinidad estimada; no es una probabilidad comprobada', liked: profile.liked, disliked: profile.disliked, loved: profile.loved, watched: profile.watched, prefs: profile.prefs, signals: profile.signals,
       genres: list.filter(entry => entry.value > 5).slice(0, 8), avoid: list.filter(entry => entry.value < -5).sort((a, b) => a.value - b.value).slice(0, 5),
       studios: top(profile.studios), countries: top(profile.countries), people: top(profile.people), acclaim: Math.round(profile.acclaim * 100),
-      kinds: [...profile.kinds].map(([name, value]) => ({ name, value: Math.round(value * 100) })) };
+      kinds: [...profile.kinds].map(([name, value]) => ({ name, value: Math.round(value * 100) })), ...this.modelSummary() };
+  }
+  // What the learned model knows and how well it was measured (`npm run holy:model-eval`).
+  modelSummary() {
+    const learned = this.learned();
+    if (!learned) return {};
+    const { positives, negatives, unlabeled, features, trainedAt, c } = learned.model;
+    return { model: 3, scoreMeaning: 'Probabilidad estimada de que te guste, aprendida de lo que ves, dejas y calificas', learned: { positives, negatives, unlabeled, features, trainedAt, c: Math.round(c * 100) / 100, ...learned.top(6) }, evaluation: learned.measured() };
   }
 }
