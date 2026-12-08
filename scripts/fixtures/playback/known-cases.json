@@ -678,6 +678,31 @@
       "tests": [
         "scripts/test-holy-site-changes.mjs"
       ]
+    },
+    {
+      "id": "public-download-pinned-dns",
+      "scope": "controlled",
+      "sources": [],
+      "description": "Lectores de catálogo comprueban cada salto y la resolución del socket; mantienen POST, cookies, Referer y gzip con límites de bytes y concurrencia.",
+      "evidence": [
+        "docs/ENDURECIMIENTO-20261107.md"
+      ],
+      "tests": [
+        "scripts/test-public-fetch.mjs",
+        "scripts/test-holy-security.mjs"
+      ]
+    },
+    {
+      "id": "ssh-host-identity-after-auth",
+      "scope": "controlled",
+      "sources": [],
+      "description": "Identidad de servidor persistida solo tras autenticación; misma TV tras cambio de IP, cambio de clave rechazado y carreras sin sobrescritura. Sin conexión física.",
+      "evidence": [
+        "docs/ENDURECIMIENTO-20261107.md"
+      ],
+      "tests": [
+        "scripts/test-ssh-host-trust.mjs"
+      ]
     }
   ],
   "caveats": [

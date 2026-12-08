@@ -1,3 +1,4 @@
+import { beginTrustedSession } from './ssh-host-trust.mjs';
 import net from 'node:net';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
@@ -31,7 +32,7 @@ export async function connectSession(device) {
   class AssistSession extends Session {
     checkConnection(target, next) { return super.checkConnection(target, once(next)); }
     begin(target, next) {
-      return super.begin({...target, keepaliveInterval:5000, keepaliveCountMax:2}, once(next));
+      return beginTrustedSession(super.begin.bind(this), target, device, once(next));
     }
   }
   const before = new Map(PROCESS_EVENTS.map(event => [event, new Set(process.listeners(event))]));

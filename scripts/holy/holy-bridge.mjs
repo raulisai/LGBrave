@@ -270,7 +270,7 @@ export class HolyBridge extends BrowserBridge {
       if (ownedHome && url.pathname.startsWith('/holy-api/') &&
           (url.origin === new URL(this.apiBase).origin || this.homeAliases.has(url.origin))) {
         const destination = new URL(url.pathname + url.search, this.apiBase);
-        const headers = Object.entries(params.request.headers || {}).filter(([name]) => name.toLowerCase() !== 'origin')
+        const headers = Object.entries(params.request.headers || {}).filter(([name]) => !['origin', 'host', ':authority'].includes(name.toLowerCase()))
           .map(([name,value]) => ({name,value:String(value)}));
         headers.push({name:'Origin',value:new URL(this.apiBase).origin});
         await this.cdp.call('Fetch.continueRequest', {requestId:params.requestId,url:destination.href,headers},sessionId).catch(() => {});
