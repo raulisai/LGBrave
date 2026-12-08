@@ -17,7 +17,7 @@ const make = (over = {}) => {
   const catalog = { items: [{}], updatedAt: NOW - 60000, sources: () => [{ id: 'a', name: 'A', health: { ok: true } }], refresh: async () => calls.push('refresh') };
   const doctor = createDoctor({ catalog, library: { entries: [] }, runtime, startedAddress: '10.0.0.2', currentAddress: () => '10.0.0.2',
     autostart: { status: async () => ({ installed: true, loaded: true }), install: async () => calls.push('autostart') },
-    supervised: true, restart: () => calls.push('restart'), probe: async () => true, now: () => NOW, rss: () => 1e8, log: () => {}, ...over });
+    supervised: true, restart: () => calls.push('restart'), probe: async () => true, now: () => NOW, rss: () => 1e8, diskFree: () => 100e9, log: () => {}, ...over });
   return { doctor, calls, runtime, catalog };
 };
 
