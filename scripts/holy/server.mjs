@@ -218,7 +218,7 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
       if (!['GET', 'HEAD', 'POST', 'OPTIONS'].includes(req.method)) { res.setHeader('Allow', 'GET, HEAD, POST, OPTIONS'); throw new HttpError(405, 'method_not_allowed', 'Método no permitido.'); }
     if (/^\/(favicon\.ico|apple-touch-icon.*\.png)$/.test(url.pathname)) { res.writeHead(204).end(); return; }
     if(url.pathname==='/holy-api/profile-sync'){if(peerSync)await peerSync.handle(req,res);else res.writeHead(404).end();return;}
-    const mutation = ['/holy-api/vote', '/holy-api/language', '/holy-api/client-error', '/holy-api/taste-profile', '/holy-api/doctor', '/holy-api/refresh', '/holy-api/resolve', '/holy-api/forget', '/holy-api/sites'].includes(url.pathname) &&
+    const mutation = ['/holy-api/queue', '/holy-api/vote', '/holy-api/language', '/holy-api/client-error', '/holy-api/taste-profile', '/holy-api/doctor', '/holy-api/refresh', '/holy-api/resolve', '/holy-api/forget', '/holy-api/sites'].includes(url.pathname) &&
       (req.method === 'POST' || (req.method === 'OPTIONS' && req.headers['access-control-request-method'] === 'POST'));
     if (mutation && !mutationAllowed(req, server.address()?.port || port, { strict: STRICT.has(url.pathname) })) {
       diagnostics.event('http', 'origin-refused', { action: url.pathname, origin: String(req.headers.origin || req.headers.referer || 'sin origen').slice(0, 120) }, 'warn');
@@ -248,6 +248,10 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
         const show = await publicAddress(url.searchParams.get('show'));
         const seasons = show ? await catalog.episodes(url.searchParams.get('source') || '', show).catch(error => ({ error: error.message })) : [];
         res.end(JSON.stringify(Array.isArray(seasons) ? { seasons } : { seasons: [], error: seasons.error }));
+      } else if (url.pathname === '/holy-api/queue' && req.method === 'POST') {
+        const { item } = await body(req);
+        if (!await publicAddress(item?.url) || !catalog.connector(String(item?.source || ''))) throw Error('Título no válido.');
+        sendJSON(req, res, { ok: true, queued: library.toggleQueue(item), libraryVersion: library.version });
       } else if (url.pathname === '/holy-api/versions') {
         // The versions (audio / subtitles) a title offers and the one remembered for its series.
         res.setHeader('Content-Type', 'application/json; charset=utf-8');

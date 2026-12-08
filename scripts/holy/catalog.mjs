@@ -594,6 +594,7 @@ export class Catalog {
       items: library.similarTo(anchor, score(pool), 30).map(item => ({ ...item, vote: library.voteOf(item) })) })).filter(row => row.items.length >= 6) : [];
     const people = listRows.filter(row => row.group === 'people' && row.owned >= 3);
     const rows = [
+      { id: 'queue', title: 'Mi cola', items: library.watchQueue || [] },
       { id: 'continue', title: 'Continuar viendo', items: score(continuing) },
       { id: 'foryou', title: 'Recomendado para ti', items: forYou.map(item => ({ ...item, vote: library.voteOf(item) })) },
       ...because, ...people,
