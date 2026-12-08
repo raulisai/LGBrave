@@ -34,29 +34,30 @@ try{
    const s=f.bridge.session;assert.equal(s.card?.kind,'pause');
    assert.ok(rendered.some(r=>r.includes('Seguir viendo')));
    assert.ok(!s.card.options.some(o=>o.action==='episodes'||o.action==='versions'));
-   assert.ok(s.card.options.some(o=>o.action==='server-next'));
+   assert.ok(!s.card.options.some(o=>o.action==='server-next'),'one server selector only');assert.ok(s.card.options.some(o=>o.action==='servers'));
    f.set([{...f.video(),paused:false}]);await f.bridge.watch();assert.equal(s.card,null,'resume removes film panel');
    s.versions=[{id:'es',label:'Español',kind:'dub'},{id:'en',label:'Original',kind:'orig'}];
    await f.bridge.showPauseCard(s);assert.ok(s.card.options.some(o=>o.action==='versions'));
    s.item={...s.item,kind:'series',show:'https://source.example/show',episode:2};
    await f.bridge.showPauseCard(s);assert.ok(s.card.options.some(o=>o.action==='episodes'));
    s.position={t:750,d:3000};const before=f.navigations();
-   await f.bridge.chooseCard(s,s.card.options.findIndex(o=>o.action==='server-next'));
+   await f.bridge.chooseCard(s,s.card.options.findIndex(o=>o.action==='servers'));assert.equal(s.card.kind,'servers');
+   await f.bridge.chooseCard(s,s.card.options.findIndex(o=>o.url==='https://player.example/two'));
    assert.equal(s.resumeAt,750);assert.equal(s.forceResume,750);assert.equal(f.navigations(),before+1);
    assert.equal(s.target,'https://player.example/two');assert.equal(s.version,'es');
-   s.queue=[];await f.bridge.showPauseCard(s);assert.ok(!s.card.options.some(o=>o.action==='server-next'));
+   s.serverChoices=[s.target];await f.bridge.showPauseCard(s);assert.ok(!s.card.options.some(o=>o.action==='servers'));
  }
  // After handoff, source metadata loads behind an already visible panel.
  for(const stale of [false,true]){
    const f=await make(),s=f.bridge.session;let finish,asked;
-   s.adopted=true;s.versionKind='dub';s.queue=[];f.bridge.curtain=async()=>{};
+   s.adopted=true;s.versionKind='dub';s.queue=[];s.serverChoices=[];f.bridge.curtain=async()=>{};
    f.bridge.catalog.resolve=(_item,choice)=>{asked=choice;return new Promise(r=>{finish=r;});};
    await f.bridge.showPauseCard(s);assert.equal(s.card.kind,'pause');assert.equal(asked.kind,'dub');
    const card=s.card;if(stale)s.target='https://player.example/changed';
    finish({url:'https://player.example/one',alternatives:['https://player.example/two'],version:'es',versions:[{id:'es',kind:'dub'},{id:'en',kind:'orig'}]});
    await new Promise(r=>setImmediate(r));
    if(stale){assert.equal(s.card,card);assert.equal(s.queue.length,0,'stale metadata cannot replace a different player');}
-   else{assert.ok(s.card.options.some(o=>o.action==='versions'));assert.ok(s.card.options.some(o=>o.action==='server-next'));}
+   else{assert.ok(s.card.options.some(o=>o.action==='versions'));assert.ok(s.card.options.some(o=>o.action==='servers'));assert.ok(s.serverChoices.includes(s.target),'the one playing is in the list');}
  }
  console.log('Pausa larga y menú: películas sin idiomas/idioma único, series, idiomas, servidor con progreso, metadatos tras relevo, reanudación y recuperación correctos (sin TV).');
 }finally{Date.now=realNow;for(const b of bridges)await b.stop();rmSync(dir,{recursive:true,force:true});}

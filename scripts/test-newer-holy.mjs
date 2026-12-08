@@ -83,7 +83,7 @@ try {
     assert.equal(existsSync(join(result.root, 'a b;rm.js')), false);
   });
 
-  await check('El servidor sirve en /holy/ la pantalla elegida en vivo y «Mi cola» responde con un motivo claro', async () => {
+  await check('El servidor sirve en /holy/ la pantalla elegida en vivo y «Mi cola» ya es la ruta real', async () => {
     const own = join(directory, 'own'), tv = join(directory, 'tv');
     for (const [root, title] of [[own, 'propia'], [tv, 'de la TV']]) { mkdirSync(root, {recursive: true}); writeFileSync(join(root, 'index.html'), '<title>Holy ' + title + '</title>'); }
     let chosen = own;
@@ -97,10 +97,9 @@ try {
       chosen = tv;
       assert.match(await (await fetch(base + '/holy/')).text(), /Holy de la TV/);
       const queue = await fetch(base + '/holy-api/queue', {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: JSON.stringify({item: {url: 'https://x.example/a'}})});
-      assert.equal(queue.status, 501);
-      const body = await queue.json();
-      assert.equal(body.ok, false);
-      assert.match(body.error, /Mi cola.*git pull/);
+      // The Mac's real route answers now (an unknown site is refused), not the old 501 stand-in.
+      assert.notEqual(queue.status, 501);
+      assert.doesNotMatch(await queue.text(), /aún no tiene/);
     } finally { server.close(); catalog.stop(); }
   });
 

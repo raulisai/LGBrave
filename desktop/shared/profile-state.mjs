@@ -60,7 +60,7 @@ export function cleanProfile(snapshot) {
     ...(Object.keys(foreign).length?{foreign}:{}),...(Object.keys(foreignMeta).length?{foreignMeta}:{})}};
 }
 // Known fields, plus a local Library's own working state (never a profile field).
-const LIBRARY_FIELDS=new Set(['entries','votes','prefs','asked','tasteMeta','languages','foreign','foreignMeta','file','now','version','progressSamples','profileCache']);
+const LIBRARY_FIELDS=new Set(['watchQueue','entries','votes','prefs','asked','tasteMeta','languages','foreign','foreignMeta','file','now','version','progressSamples','profileCache']);
 const META_FIELDS=new Set(['removedLanguages','clock','resetAt','removedVotes','removedPrefs','removedEntries']);
 // What travels: the newer Holy's fields go back exactly where it put them.
 export function wireLibrary(library) {
