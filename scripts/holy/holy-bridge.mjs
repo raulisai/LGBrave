@@ -417,7 +417,9 @@ export class HolyBridge extends BrowserBridge {
       try { target = await this.catalog.resolve(item, session.choice); } catch (error) { session.resolveError = error; }
     }
     if (this.session !== session) return;
-    if (target && !targetMatchesLanguage(target, item, session.choice)) { this.recordPlayback('language-skipped', session); target = null; }
+    // A site with no copies elsewhere (One Pace) opens the language it has, with a notice below.
+    const only = !!this.catalog.connector?.(item.source)?.noCopies;
+    if (target && !only && !targetMatchesLanguage(target, item, session.choice)) { this.recordPlayback('language-skipped', session); target = null; }
     // No player on its own site: the same title on another of the owner's sites.
     if (!target) target = await this.findElsewhere(session);
     if (this.session !== session) return;
@@ -459,7 +461,8 @@ export class HolyBridge extends BrowserBridge {
     session.servers = (session.servers || 0) + 1;
     session.siteServers = 1; session.sawVideo = false;
     // The remembered (or asked) language is not in this episode: say which one opens instead.
-    if (target.matched === false && (session.choice?.version || session.choice?.kind) && !session.languageNoticed) {
+    const otherKind = !!(session.choice?.kind && session.versionKind && session.versionKind !== session.choice.kind);
+    if ((target.matched === false || otherKind) && (session.choice?.version || session.choice?.kind) && !session.languageNoticed) {
       session.languageNoticed = true;
       const now = session.versions.find(version => version.id === session.version);
       const asked = KIND_LABEL[session.choice.kind] || 'ese idioma';

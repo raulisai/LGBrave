@@ -564,7 +564,7 @@
       "id": "newer-holy-on-tv",
       "scope": "controlled",
       "sources": [],
-      "description": "Una computadora con Holy más antiguo que el instalado en la TV sirve la pantalla de la TV (copia SFTP de solo lectura) en vez de la propia al volver de un vídeo; los campos del perfil que no conoce («Mi cola» de la Mac 0.9.31) vuelven intactos al perfil de la TV y a la sincronización directa; «Mi cola» responde 501 con motivo. Sin TV ni Internet.",
+      "description": "Una computadora con Holy más antiguo que el instalado en la TV sirve la pantalla de la TV (copia SFTP de solo lectura) en vez de la propia al volver de un vídeo; los campos del perfil que no conoce («Mi cola» de la Mac 0.9.31) vuelven intactos al perfil de la TV y a la sincronización directa; desde 0.9.32 «Mi cola» es la ruta real de la Mac. Sin TV ni Internet.",
       "evidence": [
         "scripts/holy/home-version.mjs",
         "desktop/shared/profile-state.mjs",
@@ -770,6 +770,22 @@
       "tests": [
         "scripts/test-holy-pause.mjs",
         "scripts/test-holy-queue-servers.mjs"
+      ]
+    },
+    {
+      "id": "source-onepace",
+      "scope": "controlled",
+      "sources": [
+        "onepace"
+      ],
+      "description": "One Pace (onepace.net) como una sola serie: cada arco es una temporada (Wano en dos bloques), partes numeradas a lo largo de la historia para que «Siguiente» pase al arco siguiente; versiones subtítulos en español y latino, o subtítulos en inglés si la parte no tiene español; se reproduce el MP4 de pixeldrain (no su página con anuncios) y nunca se cambia por un capítulo normal de One Piece del mismo número. Con un idioma elegido que la parte no tiene, abre el que hay. Sin TV ni Internet.",
+      "evidence": [
+        "scripts/holy/onepace.mjs",
+        "scripts/holy/catalog.mjs",
+        "docs/ONEPACE-20261208.md"
+      ],
+      "tests": [
+        "scripts/test-holy-onepace.mjs"
       ]
     }
   ],

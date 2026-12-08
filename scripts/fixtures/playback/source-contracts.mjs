@@ -12,7 +12,19 @@ const flixLinks = [
  {server:'38585',lang:'13109',link:short('https://flaswish.com/e/fixture-korean'),subtitles:[{language_code:'es'}]},
  {server:'99999',lang:'38',link:short('https://ignored.example/fixture')}
 ];
+// One Pace: one arc with one part (Spanish subtitles and Latin dub), each version a pixeldrain MP4.
+const paceGroup = (sub, dub) => ({sub_type:'$undefined',sub,dub_type:'$undefined',dub,cut:'$undefined',items:[{href:'/go/fixture-01?res=1080',resolution:1080}]});
+const paceArc = {slug:'fixture-arc',title:'Arco de contrato',description:'Contrato',special:false,backdrops:[{src:'/_next/static/media/fixture.jpg'}],covers:[],playlistGroups:[paceGroup('es-419','ja')],downloads:[],unreleasedParts:[],
+ parts:[{slug:'fixture-01',part:1,special:false,title:'Parte de contrato',description:'Contrato',duration:'20 min',stills:[],fileGroups:[paceGroup('es-419','ja'),paceGroup('$undefined','es-419')]}]};
+const pacePage = id => '<script>window.viewer_data = '+JSON.stringify({type:'file',api_response:{id,name:'fixture.mp4',mime_type:'video/mp4'}})+';</script>';
 export const SOURCE_CONTRACTS = [
+ {source:'onepace',identity:{"title":"One Pace","kind":"anime","isShow":true,"url":"https://onepace.net/es-419/watch"},declaredLanguage:"Subtitulado",home:flight('5:'+JSON.stringify([{arcs:[paceArc]}])+'\n'),
+  choice:{kind:'dub'},expected:{url:'https://pixeldrain.net/api/file/fixtureDub1',referrer:'https://onepace.net/',alternatives:[],version:'dub',versionKind:'dub',matched:true},
+  responses:[
+   {url:'https://onepace.net/es-419/watch',referrer:'https://onepace.net/',body:flight('5:'+JSON.stringify([{arcs:[paceArc]}])+'\n')},
+   {url:'https://onepace.net/go/fixture-01?lang=es-419&type=sub&res=1080',referrer:'https://onepace.net/',body:pacePage('fixtureSub1')},
+   {url:'https://onepace.net/go/fixture-01?lang=es-419&type=dub&res=1080',referrer:'https://onepace.net/',body:pacePage('fixtureDub1')}
+  ]},
  {source:'cuevana',identity:{"title":"Contrato Cuevana","kind":"movie","url":"https://cuevana3c.pro/pelicula/fixture"},declaredLanguage:null, home:'<section class="home-movies"><li class="TPostMv"><a href="https://cuevana3c.pro/pelicula/fixture"><img src="https://image.tmdb.org/t/p/w300/fixture.jpg"><h2 class="Title">Contrato Cuevana</h2></a></li></section>',
   choice:{kind:'dub',version:'latino'}, expected:{url:'https://tungtungsahur.cuevana3c.pro/?fixture=latino-a&pops=false', referrer:'https://cuevana3c.pro/pelicula/fixture',alternatives:['https://tungtungsahur.cuevana3c.pro/?fixture=latino-b&pops=false'],versionKind:'dub',version:'latino'},
   responses:[

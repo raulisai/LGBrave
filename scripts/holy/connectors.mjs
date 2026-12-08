@@ -1,10 +1,11 @@
 import { cuevana, repelishd, jkanime, doramasmp4 } from './sources.mjs';
 import { doramasflix, asialiveaction, animeyt, doramasflixbeer } from './more-sources.mjs';
 import { youtube } from './youtube.mjs';
+import { onepace } from './onepace.mjs';
 
 // Every site Holy reads, in the order their rows and search results are shown.
 // YouTube is search only: it adds no rows of its own to the catalogue.
-export const CONNECTORS = [cuevana, repelishd, jkanime, animeyt, doramasflix, doramasmp4, asialiveaction, doramasflixbeer, youtube];
+export const CONNECTORS = [cuevana, repelishd, jkanime, animeyt, onepace, doramasflix, doramasmp4, asialiveaction, doramasflixbeer, youtube];
 // Sources taken out for good. Their cached titles and notes are dropped when the catalogue loads.
 // 'tmdb' (public IMDb/TMDB catalogue): search worked, but its id-based players (vidfast, vidapi,
 // CDNM, Nontongo) never played on this TV in any logged attempt, and every title it could play

@@ -421,6 +421,8 @@ export class Catalog {
     let target = await this.resolve(item, options).catch(() => null);
     if (!target && this.pageFallback(item) && targetMatchesLanguage({}, item, options)) target = { url: this.liveURL(item.url), versions: [] };
     if (target && targetMatchesLanguage(target, item, options)) return { item, target };
+    // No copies elsewhere (One Pace): the language this part has rather than nothing.
+    if (target && this.connector(item.source)?.noCopies) return { item, target: { ...target, matched: false } };
     for (const candidate of (await this.elsewhere(item, tried).catch(() => [])).slice(0, 4)) {
       const found = await this.resolve(candidate, options).catch(() => null);
       if (found && targetMatchesLanguage(found, candidate, options)) return { item: copy(candidate), target: found };
@@ -430,7 +432,8 @@ export class Catalog {
   async resolveNow(item, connector) {
     // A player the host already took down is skipped here, so the TV never waits on it.
     const living = async target => {
-      if (!target || !this.probe) return target;
+      // A direct video file (One Pace on pixeldrain) is not a page: never download it to look.
+      if (!target || !this.probe || connector.directFiles) return target;
       const urls = [target.url, ...target.alternatives];
       const gone = await Promise.all(urls.map(url => this.probe(this.liveURL(url), this.liveURL(item.url)).catch(() => false)));
       const alive = urls.filter((url, index) => !gone[index]);
@@ -470,7 +473,9 @@ export class Catalog {
     const seasons = item.show && connector?.episodes ? await this.episodes(item.source, item.show).catch(() => []) : [];
     const list = seasons.flatMap(season => season.episodes).map(entry => ({ ...entry, ...episodeOf(entry), season: entry.season ?? episodeOf(entry).season }));
     if (list.length) {
-      const side = list.filter(entry => entry.episode && (step > 0 ? order(entry) > position : order(entry) < position)).sort((a, b) => (order(a) - order(b)) * step)[0];
+      // The list's own entry for this address wins over a number saved earlier (a list can renumber).
+      const self = list.find(entry => entry.url === item.url), at = self ? order(self) : position;
+      const side = list.filter(entry => entry.episode && (step > 0 ? order(entry) > at : order(entry) < at)).sort((a, b) => (order(a) - order(b)) * step)[0];
       return side ? { url: side.url, episode: side.episode, label: side.label || 'Episodio ' + side.episode, still: side.still || '' } : null;
     }
     if (step < 0) {
@@ -541,6 +546,8 @@ export class Catalog {
   }
   async elsewhere(item, tried = new Set(), { only, kind } = {}) {
     if (kind) item = { ...item, kind };
+    // Numbering of its own (One Pace's parts are not One Piece's episodes): no copies elsewhere.
+    if (this.connector(item.source)?.noCopies) return [];
     const found = [];
     const allowed = id => !only || id === only;
     const add = candidate => { if (candidate && !tried.has(candidate.source) && candidate.url !== item.url && !found.some(other => other.url === candidate.url)) found.push(candidate); };

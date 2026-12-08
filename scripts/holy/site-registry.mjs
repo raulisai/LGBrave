@@ -52,13 +52,18 @@ export class SiteRegistry {
   reset(id) { delete this.moved[id]; this.rebuild(); this.save(); }
   add(value, name) {
     const url = cleanSite(value);
-    if ((this.connectors || []).some(connector => hostOf(this.currentSite(connector)) === hostOf(url))) throw Error('Ese sitio ya está integrado.');
+    if (this.integrated(url)) throw Error('Ese sitio ya está integrado.');
     if (this.pending().some(entry => hostOf(entry.url) === hostOf(url))) throw Error('Ese sitio ya está en la lista.');
     this.added.push({ url, name: String(name || '').trim().slice(0, 60) || hostOf(url), at: new Date().toISOString() });
     this.save();
   }
+  // A site the owner added whose reader now exists in code is no longer «por integrar».
+  integrated(url) {
+    const bare = value => hostOf(value).replace(/^www\./, '');
+    try { return (this.connectors || []).some(connector => bare(this.currentSite(connector)) === bare(url)); } catch { return false; }
+  }
   remove(value) { this.added = this.added.filter(entry => entry.url !== value); this.save(); }
-  pending() { return [...KNOWN_PENDING.map(entry => ({ ...entry, known: true })), ...this.added.map(entry => ({ ...entry, reason: 'Agregada por ti; falta programar su lector' }))]; }
+  pending() { return [...KNOWN_PENDING.map(entry => ({ ...entry, known: true })), ...this.added.filter(entry => !this.integrated(entry.url)).map(entry => ({ ...entry, reason: 'Agregada por ti; falta programar su lector' }))]; }
   swap(text, from, to) { return text.split('//' + from).join('//' + to).split('//www.' + from).join('//' + to); }
   toLive(url) {
     let value = String(url || '');
