@@ -680,6 +680,20 @@
       ]
     },
     {
+      "id": "manual-server-at-same-position",
+      "scope": "controlled",
+      "sources": [],
+      "description": "Selector Servidor en pausa junto a Idioma, solo con alternativas de la misma versión; selección por control, conserva idioma y segundo solicitado. Cola persistente separada del historial con amarillo desde el catálogo.",
+      "evidence": [
+        "docs/SERVIDORES-COLA-20261107.md"
+      ],
+      "tests": [
+        "scripts/test-holy-queue-servers.mjs",
+        "scripts/test-holy-pause.mjs",
+        "scripts/test-holy-versions.mjs"
+      ]
+    },
+    {
       "id": "public-download-pinned-dns",
       "scope": "controlled",
       "sources": [],
@@ -702,20 +716,6 @@
       ],
       "tests": [
         "scripts/test-ssh-host-trust.mjs"
-      ]
-    },
-    {
-      "id": "manual-server-at-same-position",
-      "scope": "controlled",
-      "sources": [],
-      "description": "Selector Servidor en pausa junto a Idioma, solo con alternativas de la misma versión; selección por control, conserva idioma y segundo solicitado. Cola persistente separada del historial con amarillo desde el catálogo.",
-      "evidence": [
-        "docs/SERVIDORES-COLA-20261107.md"
-      ],
-      "tests": [
-        "scripts/test-holy-queue-servers.mjs",
-        "scripts/test-holy-pause.mjs",
-        "scripts/test-holy-versions.mjs"
       ]
     },
     {
