@@ -1,5 +1,7 @@
 # Menú al pausar películas · 2026-11-08
 
+> **0.9.32:** el botón «Otro servidor» descrito abajo se sustituyó por «Servidor», que muestra la lista de alternativas ([Servidor y Mi cola](SERVIDORES-COLA-20261107.md)). Se conservan el panel en toda película y la recuperación de opciones tras un relevo.
+
 Al iniciar: HEAD y origin/main en319aec0, sin commits faltantes ni ramas remotas
 sin integrar. Cambios existentes de listas/filtros y evidencia se conservaron.
 Windows conectado a Holy en TV192.168.1.134; Mac sincronizada en red. El IPK
