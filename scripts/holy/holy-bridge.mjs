@@ -40,6 +40,18 @@ const END_STALL = 6000;
 const NEXT_DELAY = 6000;
 
 const hostOf = value => { try { return new URL(value).hostname; } catch { return ''; } };
+// The TV closes Holy in the middle of a healthy video (target_closed after a clean about:blank:
+// jkanime and ok.ru, 24/11–08/12, video ready with 30–60 s buffered). Only such a close may be
+// undone: the video was on screen and advancing a moment before, not paused, not hidden behind
+// another app, not at its end and not left by the owner.
+export const SEEN_FRESH = 8000;
+export function recoverableClose(session, reason, { now = Date.now(), exiting = false } = {}) {
+  const seen = session?.seen;
+  if (reason !== 'target_closed' || exiting || session?.phase !== 'playing' || !seen) return false;
+  if (now - seen.at > SEEN_FRESH || !seen.playing || seen.hidden) return false;
+  if (seen.d > 0 && seen.d - seen.t < 45) return false;
+  return /^https:\/\//.test(String(session.item?.url || '')) && !session.item?.isShow;
+}
 export class HolyBridge extends BrowserBridge {
   constructor(cdp, options = {}) {
     super(cdp, { ...options, toolbar: false, home: origin() + HOME_PATH, packagedHome: packagedPrefix + 'index.html' });
@@ -74,6 +86,24 @@ export class HolyBridge extends BrowserBridge {
     // Cross-origin player iframes may run as their own targets (sessions).
     this.childSessions = new Map();
     this.session = null;
+    // The episode the TV closed by accident (lab-runtime reopenAfterClose): continued on connect.
+    this.resume = options.resume || null;
+    this.resumeWait = options.resumeWait || 15000;
+  }
+  // Once Holy's home is on screen again, the interrupted title continues where it was saved.
+  // Anything the owner does first (another title, Back, a player already open) wins.
+  async resumeAfterClose(resume) {
+    this.resume = null;
+    if (!resume?.item?.url) return false;
+    const until = Date.now() + this.resumeWait;
+    while (!this.stopped && !this.session && !this.isHome(this.frames.get(this.mainFrame) || '')) {
+      if (Date.now() > until) return false;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    if (this.stopped || this.session) return false;
+    await this.play({ ...resume.item, ...(resume.version ? { version: resume.version } : {}), ...(resume.versionKind ? { versionKind: resume.versionKind } : {}) });
+    if (this.session) this.recordPlayback('resumed-after-close', this.session, { reason: resume.relaunched ? 'relaunched' : 'reopened' });
+    return true;
   }
   recordPlayback(event, session, detail = {}) {
     if (session?.opened) detail = { elapsedMs: Date.now() - session.opened, ...detail };
@@ -99,6 +129,7 @@ export class HolyBridge extends BrowserBridge {
     this.heartbeatTimer.unref?.();
     this.heartbeat();
     this.watchTimer.unref?.();
+    this.resumeAfterClose(this.resume).catch(error => this.errors.push({ phase: 'reopen', error: error.message }));
     return this;
   }
   async setupContext(id, context) {
@@ -191,6 +222,10 @@ export class HolyBridge extends BrowserBridge {
       this.session.disconnected = true;
       const reason = ['target_closed', 'replaced_with_devtools', 'render_process_gone', 'canceled_by_user'].includes(params.reason) ? params.reason : method;
       this.lastPlaybackIncident = { at: Date.now(), title: this.session.item?.title || '', reason, position: this.session.position?.t || 0 };
+      if (recoverableClose(this.session, reason, { exiting: this.exitingPlayer })) {
+        const { version, kind } = this.session.choice || {};
+        this.lastPlaybackIncident.resume = { item: this.session.item, version: version || '', versionKind: kind || this.session.versionKind || '' };
+      }
       this.recordPlayback('player-disconnected', this.session, { reason });
     }
     if (this.session && !sessionId && method === 'Page.frameNavigated' && !params.frame.parentId && params.frame.url === 'about:blank')
@@ -629,6 +664,7 @@ export class HolyBridge extends BrowserBridge {
         if (held && session.card?.kind === 'end') { await this.hideEndCard(session); if (this.session !== session) return; }
       }
       const playing = primary && !primary.paused && !session.userPaused && primary.t > 0 ? primary : null;
+      if (primary) session.seen = { at: Date.now(), playing: !!playing, hidden: results.some(frame => frame.hidden === true), t: primary.t, d: primary.d };
       // Inspect the player before reacting to navigation errors or expired opening clocks.
       // A player page that is still empty when it finishes loading (Nupload builds JW Player by
       // script) is not a dead server yet: give it the usual opening time to show its video.

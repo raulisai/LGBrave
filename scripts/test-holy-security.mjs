@@ -19,7 +19,7 @@ let passed = 0;
 const check = async (name, work) => { await work(); passed++; };
 const TV = '192.168.1.134';
 const req = (ip, headers = {}) => ({ headers: { host: '192.168.1.65:43190', ...headers }, socket: { remoteAddress: ip } });
-const resolveHost = async host => ({ 'intranet.example.com': ['10.0.0.5'], 'rebind.example.com': ['93.184.216.34', '127.0.0.1'], 'v6.example.com': ['fd00::1'] })[host] || ['93.184.216.34'];
+const resolveHost = async host => ({ 'gone.example': [], 'intranet.example.com': ['10.0.0.5'], 'rebind.example.com': ['93.184.216.34', '127.0.0.1'], 'v6.example.com': ['fd00::1'] })[host] || ['93.184.216.34'];
 
 try {
   await check('LG sin Origin: solo el inicio propio identifica su API; jugadores y marcos externos no', async () => {
@@ -168,6 +168,14 @@ try {
       assert.equal((await (await fetch(`${base}/holy-api/episodes?source=x&show=${encodeURIComponent('https://x.example/serie')}`)).json()).seasons.length, 1);
       assert.deepEqual(asked, ['https://x.example/serie']);
       assert.equal((await (await fetch(`${base}/holy-api/versions?source=x&url=${encodeURIComponent('https://x.example/e1')}`)).json()).versions.length, 2);
+      // A site that moved (Cuevana 3c → 3n, 08/12): its saved address no longer exists, its current one is checked instead.
+      const liveURL = catalog.liveURL;
+      try {
+        catalog.liveURL = url => String(url).replace('//gone.example/', '//x.example/');
+        assert.equal((await (await fetch(`${base}/holy-api/versions?source=x&url=${encodeURIComponent('https://gone.example/e1')}`)).json()).versions.length, 2);
+        catalog.liveURL = url => String(url).replace('//gone.example/', '//intranet.example.com/');
+        assert.deepEqual((await (await fetch(`${base}/holy-api/versions?source=x&url=${encodeURIComponent('https://gone.example/e2')}`)).json()).versions, [], 'un traslado hacia la red de casa no vale');
+      } finally { catalog.liveURL = liveURL; }
 
       // Images: no bounce into this network, a normal CDN hop is followed, and a picture opened on its own is inert.
       const bounced = await raw('/holy-api/img?u=' + encodeURIComponent('https://i0.wp.com/salta-a-casa.jpg'));

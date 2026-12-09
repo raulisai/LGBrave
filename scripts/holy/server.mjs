@@ -190,7 +190,9 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
   const publicAddress = async value => {
     const link = address(value);
     if (!link) return '';
-    if (await publicHttpsURL(link, { resolve: resolveHost })) return link;
+    // A site that moved (Cuevana: cuevana3c.pro → cuevana3n.pro) keeps its saved addresses;
+    // what gets checked is the address actually downloaded, on the site's current domain.
+    if (await publicHttpsURL(catalog?.liveURL?.(link) || link, { resolve: resolveHost })) return link;
     diagnostics.event('http', 'private-address-refused', { host: (() => { try { return new URL(link).hostname; } catch { return ''; } })() }, 'warn');
     return '';
   };

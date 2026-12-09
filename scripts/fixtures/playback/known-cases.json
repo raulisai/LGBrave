@@ -479,6 +479,23 @@
       ]
     },
     {
+      "id": "tv-closes-holy-mid-video",
+      "scope": "controlled",
+      "sources": [
+        "jkanime",
+        "doramasflix"
+      ],
+      "description": "La TV cierra Holy en pleno vídeo sano (target_closed tras about:blank limpio). Si el vídeo estaba visible y avanzando, la TV sigue encendida y conectada a los 20 s, el servicio reabre Holy (máx. 2 cada 15 min) y continúa el capítulo con su idioma; nunca tras salir, pausar, cambiar de app, apagar la TV o en los créditos.",
+      "evidence": [
+        "scripts/lab-runtime.mjs",
+        "scripts/holy/holy-bridge.mjs",
+        "docs/CIERRES-TV-20261208.md"
+      ],
+      "tests": [
+        "scripts/test-holy-reopen.mjs"
+      ]
+    },
+    {
       "id": "windows-inspector-closed-wait",
       "scope": "controlled",
       "sources": [],
