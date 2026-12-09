@@ -20,7 +20,7 @@ import { packHome } from '../../src/holy.js';
 // only fetches from the sites' own image hosts.
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json' };
 // Every connector's image hosts (test-holy-robust checks the catalogue's images are all covered).
-export const IMAGE_HOSTS = /(^|\.)(anilist\.co|image\.tmdb\.org|jkdesa\.com|jkanime\.net|wp\.com|repelishd\.blog|cuevana3[a-z]?\.pro|doramasmp4\.cyou|animeyt\.cc|asialiveaction\.com|doramasflix\.(io|in)|doramasia\.com|mytsumi\.com|onlyflix\.to|ytimg\.com|cnddim\.xyz)$/;
+export const IMAGE_HOSTS = /(^|\.)(anilist\.co|image\.tmdb\.org|jkdesa\.com|jkanime\.net|wp\.com|repelishd\.blog|cuevana3[a-z]?\.pro|doramasmp4\.cyou|animeyt\.cc|asialiveaction\.com|doramasflix\.(io|in)|doramasia\.com|mytsumi\.com|onlyflix\.to|ytimg\.com|cnddim\.xyz|onepace\.net)$/;
 const loopback = ip => ip === '::1' || (isIP(ip || '') === 4 && ip.startsWith('127.'));
 const local = ip => {
   if (ip === '::1') return true;
@@ -249,7 +249,11 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         const show = await publicAddress(url.searchParams.get('show'));
         const seasons = show ? await catalog.episodes(url.searchParams.get('source') || '', show).catch(error => ({ error: error.message })) : [];
-        res.end(JSON.stringify(Array.isArray(seasons) ? { seasons } : { seasons: [], error: seasons.error }));
+        // Where the owner is in this series (its «Continuar viendo» entry): the list marks the
+        // episode in progress, the ones before it and the one that comes next.
+        const entry = show && library.get?.(url.searchParams.get('show'));
+        const progress = entry ? { url: entry.url, episode: Number(entry.episode) || null, t: Math.round(entry.t || 0), duration: Math.round(entry.duration || 0), finished: !!entry.finished } : null;
+        res.end(JSON.stringify(Array.isArray(seasons) ? { seasons, progress } : { seasons: [], error: seasons.error }));
       } else if (url.pathname === '/holy-api/queue' && req.method === 'POST') {
         const { item } = await body(req);
         if (!await publicAddress(item?.url) || !catalog.connector(String(item?.source || ''))) throw Error('Título no válido.');

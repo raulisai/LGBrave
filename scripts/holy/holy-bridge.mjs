@@ -45,6 +45,8 @@ const hostOf = value => { try { return new URL(value).hostname; } catch { return
 // undone: the video was on screen and advancing a moment before, not paused, not hidden behind
 // another app, not at its end and not left by the owner.
 export const SEEN_FRESH = 8000;
+// pixeldrain's file address: the MP4 itself, opened as Chrome's bare video document.
+export const directVideoFile = url => /^https:\/\/pixeldrain\.(?:net|com)\/api\/file\/[A-Za-z0-9]{6,16}(?:[?#]|$)/.test(String(url || ''));
 export function recoverableClose(session, reason, { now = Date.now(), exiting = false } = {}) {
   const seen = session?.seen;
   if (reason !== 'target_closed' || exiting || session?.phase !== 'playing' || !seen) return false;
@@ -366,6 +368,8 @@ export class HolyBridge extends BrowserBridge {
     this.explicitNavigationURL = url;
     this.beginNavigation(url);
     this.cdp.call('Page.stopLoading').catch(() => {});
+    // Holy's own pages keep their policy (the bypass was only for a bare video file).
+    if (this.bypassingCSP) { this.bypassingCSP = false; this.cdp.call('Page.setBypassCSP', { enabled: false }).catch(() => {}); }
     const returning = {url};
     this.returning = returning;
     returning.promise = this.cdp.call('Page.navigate', {url}).then(result => {
@@ -581,6 +585,10 @@ export class HolyBridge extends BrowserBridge {
     if (this.session !== session || this.stopped) return;
     session.phase = 'opening'; session.opened = Date.now(); session.target = url; session.position = null; session.userPaused = session.lastPaused = false; this.resetStallClocks(session);
     this.recordPlayback('server-opening', session);
+    // A bare video file (One Pace on pixeldrain) carries default-src 'self': it has no page code to
+    // protect, but that policy hides Holy's images (curtain, next episode). Only for those files.
+    const bypass = directVideoFile(url);
+    if (bypass || this.bypassingCSP) { this.bypassingCSP = bypass; await this.cdp.call('Page.setBypassCSP', { enabled: bypass }).catch(() => {}); }
     await this.prepareDocument(url);
     if (this.session !== session || this.stopped) return;
     this.explicitNavigationURL = url;
@@ -894,10 +902,12 @@ export class HolyBridge extends BrowserBridge {
     await this.curtain(endCardSource(data));
     await this.curtain(cardFlagSource(true));
   }
-  // Paused episode: a panel at the top with «Seguir viendo», the previous and next episodes
-  // and the episode list. It goes away when the video plays again.
+  // Paused video: the title and where it stopped at the top, and below «Seguir viendo» (lit, so
+  // OK resumes as the player would), the previous and next episodes, language, server and the
+  // episode list. ↓ hands the arrows back to the player. It goes away when the video plays again.
   async showPauseCard(session) {
-    const card = session.card = { kind: 'pause', focus: -1, options: [{ action: 'resume' }], timer: null };
+    const keep = session.card?.kind === 'pause' ? session.card.focus : 0;
+    const card = session.card = { kind: 'pause', focus: keep, options: [{ action: 'resume' }], timer: null };
     const item = session.item;
     const series = episodic(item);
     const [previous, next] = series ? await Promise.all([
@@ -910,12 +920,14 @@ export class HolyBridge extends BrowserBridge {
     const episode = (other, entry) => ({ ...item, url: entry.url, episode: entry.episode || null, subtitle: entry.label, backdrop: entry.still || item.backdrop || '', isShow: false, ...(current ? { version: current.id, versionKind: current.kind } : {}) });
     const buttons = [{ label: 'Seguir viendo', icon: 'play' }];
     if (previous?.url) { card.options.push({ action: 'play', item: episode(item, previous) }); buttons.push({ label: 'Anterior', detail: previous.label, icon: 'previous' }); }
-    if (next?.url) { card.options.push({ action: 'play', item: episode(item, next) }); buttons.push({ label: 'Siguiente', detail: next.label, icon: 'next' }); }
+    if (next?.url) { card.options.push({ action: 'play', item: episode(item, next) }); buttons.push({ label: 'Siguiente', detail: next.label, icon: 'next', image: next.still || '' }); }
     if ((session.versions || []).length > 1) { card.options.push({ action: 'versions' }); buttons.push({ label: 'Idioma', detail: current?.label || '', icon: 'language' }); }
     if ((session.serverChoices || []).length > 1) { card.options.push({ action: 'servers' }); buttons.push({ label: 'Servidor', detail: this.serverLabel(session.target), icon: 'server' }); }
-    if (series) { card.options.push({ action: 'episodes' }); buttons.push({ label: 'Capítulos', icon: 'list' }); }
-    await this.curtain(endCardSource({ mode: 'pause', title: item.title, next: item.subtitle || (item.episode ? 'Episodio ' + item.episode : ''), buttons }));
-    await this.curtain(cardFlagSource('menu'));
+    if (series) { card.options.push({ action: 'episodes' }); buttons.push({ label: 'Capítulos', detail: 'Ver la lista completa', icon: 'list' }); }
+    card.focus = Math.min(card.focus, card.options.length - 1);
+    const at = session.position || {};
+    await this.curtain(endCardSource({ mode: 'pause', title: item.title, next: item.subtitle || (item.episode ? 'Episodio ' + item.episode : ''), buttons, start: card.focus, at: at.t || 0, duration: at.d || 0 }));
+    await this.curtain(cardFlagSource(card.focus >= 0 ? true : 'menu'));
     // A backend restart/handoff retains the video, but not signed server URLs.
     // Recover choices from its source in the background; never delay the panel.
     if (session.adopted && !session.pauseMetadataLoading && !session.pauseMetadataLoaded && this.catalog.resolve) {
@@ -998,6 +1010,14 @@ export class HolyBridge extends BrowserBridge {
     const card = session?.card;
     if (!card) return;
     if (Number.isInteger(command.choose)) return this.chooseCard(session, command.choose);
+    // The pointer lit an option: OK (and the arrows) go on from there.
+    if (Number.isInteger(command.focus)) {
+      if (command.focus < 0 || command.focus >= card.options.length) return;
+      if (card.kind === 'pause' && card.focus < 0) await this.curtain(cardFlagSource(true));
+      card.focus = command.focus;
+      if (card.timer) { clearTimeout(card.timer); card.timer = null; }
+      return;
+    }
     // The pause panel starts unfocused (OK and the arrows stay with the player): ↑ enters it,
     // ↓ leaves it; inside, ← → move and OK chooses.
     if (card.kind === 'pause') {

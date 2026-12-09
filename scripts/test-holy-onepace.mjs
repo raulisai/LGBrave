@@ -81,7 +81,7 @@ await check('Cada arco es una temporada; Wano se parte en dos bloques con sus pr
   assert.deepEqual(seasons.map(season => [season.title, season.episodes.length]), [
     ['Romance Dawn', 2], ['Long Ring Long Land · subtítulos en inglés', 1], ['País de Wa · partes 1–32', 32], ['País de Wa · partes 33–63', 31], ['Isla Gunkan 01', 1]]);
   const [first] = seasons[0].episodes;
-  assert.deepEqual(first, { url: 'https://onepace.net/go/romance-dawn-01', episode: 1, label: 'Romance Dawn 01 · El amanecer de la aventura', still: 'https://onepace.net/_next/static/media/romance-dawn-01.jpg' });
+  assert.deepEqual(first, { url: 'https://onepace.net/go/romance-dawn-01', episode: 1, label: 'Romance Dawn 01 · El amanecer de la aventura', still: 'https://onepace.net/_next/static/media/romance-dawn-01.jpg', overview: 'Resumen de El amanecer de la aventura' });
   assert.equal(seasons[1].episodes[0].label, 'Long Ring Long Land (subtítulos en inglés)');
   assert.equal(seasons[4].episodes[0].label, 'Isla Gunkan 01', 'a single-part arc is just its name');
 });

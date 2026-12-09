@@ -222,7 +222,7 @@ try {
     await bridge.watch(); await new Promise(resolve => setTimeout(resolve, 40)); await bridge.watch();
     assert.deepEqual(bridge.session.card.options.map(option => option.action), ['resume', 'play', 'versions', 'episodes']);
     const panel = drawn.find(expression => expression.includes('"mode":"pause"') && expression.includes('Idioma'));
-    assert.ok(panel.includes('Coreano · subtítulos en español') && panel.includes('🌐'));
+    assert.ok(panel.includes('Coreano · subtítulos en español') && panel.includes('"icon":"language"'));
     assert.deepEqual(bridge.session.card.options[1].item.version, '13109');
     // ↑ → → OK on «Idioma»: the languages card, with the current one selected.
     await key(38); await key(39); await key(39); await key(13);

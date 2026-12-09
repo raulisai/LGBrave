@@ -35,7 +35,9 @@ export function holyCurtain(data, matches=homeAddressMatches) {
     const ring = document.createElement('div'); ring.className = 'r';
     message = document.createElement('span'); message.textContent = data.message || 'Preparando el vídeo…';
     status.append(ring, message); text.append(brand, title, subtitle, status);
-    card.append(veil, text); root.append(style, card);
+    card.append(veil, text);
+    // A strict CSP (pixeldrain's files) refuses <style>; a constructed sheet is allowed.
+    try { const sheet = new CSSStyleSheet(); sheet.replaceSync(style.textContent); root.adoptedStyleSheets = [sheet]; root.append(card); } catch { root.append(style, card); }
     document.documentElement.append(host);
     return true;
   };
@@ -76,7 +78,7 @@ export function holyRemote(homes = [], home = '', world = '', matches=homeAddres
     const wrap = document.createElement('div'); wrap.className = 'w'; wrap.setAttribute('role','status');
     const ring = document.createElement('span'); ring.className = 'r'; ring.setAttribute('aria-hidden','true');
     const label = document.createElement('span'); label.textContent = 'Volviendo al inicio…';
-    wrap.append(ring,label); root.append(style,wrap); document.documentElement.append(returning);
+    wrap.append(ring,label); try { const sheet = new CSSStyleSheet(); sheet.replaceSync(style.textContent); root.adoptedStyleSheets = [sheet]; root.append(wrap); } catch { root.append(style, wrap); } document.documentElement.append(returning);
   };
   const handled = (keepFeedback=false) => { clearTimeout(exitTimer); exitTimer = null; pendingBack = keepFeedback; if(!keepFeedback){returning?.remove();returning=null;} };
   Object.defineProperty(window, '__holyBackHandled', {value:handled});
@@ -129,9 +131,10 @@ export function holyRemote(homes = [], home = '', world = '', matches=homeAddres
   }, true);
 }
 
-// The end of a title, over the player (top page, bridge's isolated world): the next
-// episode with a countdown, the last one available, or for a film «Volver al inicio»
-// and similar films. The Mac decides; this only draws, counts down and passes clicks.
+// The end of a title and the pause menu, over the player (top page, bridge's isolated world):
+// the next episode with a countdown, the last one available, a film's «Volver al inicio» and
+// similar films, or the paused video's choices. The computer decides; this only draws, counts
+// down and passes clicks (and pointer hovers) back.
 export function holyEndCard(data) {
   if (window.top !== window || !document.documentElement) return false;
   document.querySelector('holy-end')?.remove();
@@ -139,9 +142,10 @@ export function holyEndCard(data) {
   const host = document.createElement('holy-end');
   host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:block;pointer-events:none';
   const root = host.attachShadow({ mode: 'closed' });
-  const style = document.createElement('style');
-  style.textContent = `*{box-sizing:border-box}.w{position:absolute;inset:0;font-family:system-ui,"LG Smart UI",Arial,sans-serif;color:#fff;animation:in .4s ease}
+  const css = `*{box-sizing:border-box}
+    .w{position:absolute;inset:0;font-family:system-ui,"LG Smart UI",Arial,sans-serif;color:#fff;animation:in .35s ease}
     .shade{position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.95) 0%,rgba(0,0,0,.7) 38%,rgba(0,0,0,.15) 70%,transparent 100%)}
+    .shade.pause{background:linear-gradient(0deg,rgba(0,0,0,.95) 0%,rgba(0,0,0,.78) 30%,rgba(0,0,0,.42) 58%,rgba(0,0,0,.55) 78%,rgba(0,0,0,.85) 100%)}
     .p{position:absolute;left:110px;right:110px;bottom:90px;pointer-events:auto}
     .k{font-size:24px;font-weight:800;letter-spacing:5px;color:#e50914;margin-bottom:14px}
     h1{font-size:58px;line-height:1.05;margin:0 0 10px;font-weight:800}
@@ -152,6 +156,7 @@ export function holyEndCard(data) {
     .b{position:relative;overflow:hidden;min-width:250px;height:76px;padding:0 34px;border-radius:10px;border:0;font:700 28px system-ui,Arial,sans-serif;color:#fff;background:rgba(109,109,110,.7);display:flex;align-items:center;gap:14px;cursor:pointer;transition:transform .15s}
     .b .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.28)}
     .b span{position:relative}
+    .b svg{position:relative;width:30px;height:30px;fill:currentColor;flex:none}
     .b.f{background:#fff;color:#000;transform:scale(1.06)}
     .b.f .fill{background:rgba(0,0,0,.14)}
     .tile{width:230px;flex:none;border-radius:10px;overflow:hidden;background:#1d1d1d;border:4px solid transparent;cursor:pointer;transition:transform .15s}
@@ -160,61 +165,123 @@ export function holyEndCard(data) {
     .tile .m{color:#46d369;font-weight:700;font-size:19px;padding:0 12px 10px}
     .tile.f{border-color:#fff;transform:scale(1.06)}
     .home{width:230px;height:412px;flex:none;border-radius:10px;border:4px solid transparent;background:rgba(109,109,110,.55);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-size:26px;font-weight:700;cursor:pointer;text-align:center;transition:transform .15s}
-    .home .i{font-size:64px;line-height:1}
+    .home svg{width:64px;height:64px;fill:currentColor}
     .home.f{background:#fff;color:#000;transform:scale(1.06)}
-    .shade.top{background:linear-gradient(180deg,rgba(0,0,0,.9) 0%,rgba(0,0,0,.55) 30%,transparent 55%)}
-    .p.top{top:70px;bottom:auto}
-    h1.small{font-size:46px}
-    .p.top .row{align-items:stretch;max-width:calc(100vw - 160px);overflow-x:auto;padding:8px 4px 16px}
-    .p.top .b{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;height:96px;min-width:230px;max-width:380px;white-space:normal;text-align:left}
-    .p.top .b small{position:relative;font-size:20px;font-weight:600;opacity:.75}
-    .hint{margin:18px 0 0;font-size:21px;color:#bdbdbd}
+    .head{position:absolute;left:110px;right:110px;top:76px;pointer-events:none}
+    .head h1{font-size:64px;letter-spacing:-.5px;text-shadow:0 4px 24px rgba(0,0,0,.6);margin:0 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .head .sub{font-size:32px;color:#e6e6e6;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 14px rgba(0,0,0,.7)}
+    .time{display:flex;align-items:center;gap:22px;margin-top:28px;max-width:960px;font-size:24px;color:#d0d0d0;font-variant-numeric:tabular-nums}
+    .track{flex:1;height:8px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}
+    .track span{display:block;height:100%;background:#e50914;border-radius:4px}
+    .bar{position:absolute;left:110px;right:110px;bottom:64px;pointer-events:none}
+    .acts{display:flex;gap:20px;align-items:stretch;padding:10px 6px}
+    .a{pointer-events:auto;flex:0 1 330px;min-width:0;height:118px;display:flex;align-items:center;gap:18px;padding:0 24px;border-radius:14px;border:3px solid rgba(255,255,255,.16);background:rgba(28,28,30,.82);color:#fff;font-family:inherit;text-align:left;cursor:pointer;transition:transform .15s ease,background .15s ease,border-color .15s ease}
+    .a.wide{flex-basis:500px;padding-left:12px}
+    .a .ic{flex:none;width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center}
+    .a .ic svg{width:28px;height:28px;fill:currentColor}
+    .a .th{flex:none;width:160px;height:90px;border-radius:9px;background:#333 center/cover no-repeat;position:relative;overflow:hidden}
+    .a .th svg{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;fill:#fff;filter:drop-shadow(0 2px 6px rgba(0,0,0,.8))}
+    .a .tx{display:flex;flex-direction:column;justify-content:center;min-width:0;gap:6px}
+    .a strong{font-size:29px;font-weight:700;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .a small{font-size:21px;line-height:1.2;color:#b9b9b9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .a.f{background:#fff;color:#000;border-color:#fff;transform:scale(1.06);box-shadow:0 12px 40px rgba(0,0,0,.55)}
+    .a.f .ic{background:#e50914;color:#fff}
+    .a.f small{color:#4a4a4a}
+    .a.now{border-color:rgba(229,9,20,.85)}
+    .hint{margin:20px 6px 0;font-size:22px;color:#c4c4c4;display:flex;gap:28px;flex-wrap:wrap}
+    .hint b{display:inline-block;min-width:40px;padding:2px 10px;margin-right:8px;border-radius:6px;background:rgba(255,255,255,.16);color:#fff;font-weight:700;text-align:center}
     @keyframes in{from{opacity:0}to{opacity:1}}`;
+  // Pages with a strict CSP (pixeldrain's files: default-src 'self') refuse a <style> element, so
+  // the card was drawn unstyled and clicks fell through to the video. A constructed sheet is not
+  // subject to style-src; the <style> element stays as the fallback.
+  try { const sheet = new CSSStyleSheet(); sheet.replaceSync(css); root.adoptedStyleSheets = [sheet]; }
+  catch { const style = document.createElement('style'); style.textContent = css; root.append(style); }
+  // Icons are drawn (the TV's font lacks several symbols): inline SVG is not blocked by CSP.
+  const PATHS = {
+    play: 'M8 5v14l11-7z', previous: 'M6 6h2v12H6zM9.5 12 18 18V6z', next: 'M16 6h2v12h-2zM6 18l8.5-6L6 6z',
+    list: 'M3 5h3v3H3zm5 0h13v3H8zM3 10.5h3v3H3zm5 0h13v3H8zM3 16h3v3H3zm5 0h13v3H8z',
+    language: 'M12 2a10 10 0 100 20 10 10 0 000-20zm6.9 6h-2.9a15.6 15.6 0 00-1.4-3.6A8 8 0 0118.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4zM4.3 14a8.2 8.2 0 010-4h3.4a16.5 16.5 0 000 4zm.8 2h2.9c.3 1.3.8 2.5 1.4 3.6A8 8 0 015.1 16zM8 8H5.1a8 8 0 014.3-3.6C8.8 5.5 8.3 6.7 8 8zm4 12c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4zm2.3-6H9.7a14.7 14.7 0 010-4h4.6a14.7 14.7 0 010 4zm.3 5.6c.6-1.1 1.1-2.3 1.4-3.6h2.9a8 8 0 01-4.3 3.6zm1.7-5.6a16.5 16.5 0 000-4h3.4a8.2 8.2 0 010 4z',
+    server: 'M4 4h16v6H4zm2 2v2h2V6zM4 14h16v6H4zm2 2v2h2v-2z', home: 'M12 3 2 12h3v8h6v-6h2v6h6v-8h3z'
+  };
+  const icon = name => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', PATHS[name] || PATHS.play); path.setAttribute('fill-rule', 'evenodd');
+    svg.append(path);
+    return svg;
+  };
+  const clock = seconds => { const s = Math.max(0, Math.floor(Number(seconds) || 0)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`; };
   const wrap = make('div', 'w');
   const panel = make('div', 'p');
   const shade = make('div', 'shade');
-  const send = index => { try { window.__lgLabCommand?.(JSON.stringify({ action: 'card', choose: index })); } catch { /* Remote keys still work. */ } };
+  wrap.append(shade);
+  const call = payload => { try { window.__lgLabCommand?.(JSON.stringify(payload)); } catch { /* Remote keys still work. */ } };
+  const send = index => call({ action: 'card', choose: index });
   const options = [];
-  const option = (node, index) => { node.addEventListener('click', () => send(index)); options[index] = node; return node; };
+  let hint = null;
+  const option = (node, index) => {
+    node.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); send(index); });
+    // The magic remote's pointer moves the focus too, so OK after pointing chooses what is lit.
+    node.addEventListener('mouseenter', () => { focus(index, true); call({ action: 'card', focus: index }); });
+    options[index] = node; return node;
+  };
   const image = (node, url) => { if (url) node.style.backgroundImage = `url("${String(url).replace(/["\\]/g, '')}")`; return node; };
   let fill = null, label = null, timer = null, left = Number(data.seconds) || 0;
   if (data.mode === 'next') {
     panel.append(make('div', 'k', 'SIGUIENTE CAPÍTULO'), make('h1', '', data.title || ''), make('p', 'sub', data.next || ''));
     const next = make('div', 'next');
     const play = option(make('button', 'b'), 0);
-    fill = make('div', 'fill'); label = make('span', '', `▶  Ver ahora · ${left}`);
-    play.append(fill, label);
+    fill = make('div', 'fill'); label = make('span', '', `Ver ahora · ${left}`);
+    play.append(fill, icon('play'), label);
     const actions = make('div', 'row');
     actions.style.flexDirection = 'column'; actions.style.alignItems = 'flex-start';
     actions.append(play, option(make('button', 'b'), 1));
-    options[1].append(make('span', '', 'Ver capítulos'));
+    options[1].append(icon('list'), make('span', '', 'Ver capítulos'));
     next.append(image(make('div', 'thumb'), data.image), actions);
     panel.append(next);
-    // The bar fills in the time the Mac waits before playing the next episode.
+    // The bar fills in the time the computer waits before playing the next episode.
     requestAnimationFrame(() => { fill.style.transition = `width ${left}s linear`; fill.style.width = '100%'; });
-    timer = setInterval(() => { left = Math.max(0, left - 1); label.textContent = `▶  Ver ahora · ${left}`; if (!left) clearInterval(timer); }, 1000);
+    timer = setInterval(() => { left = Math.max(0, left - 1); label.textContent = `Ver ahora · ${left}`; if (!left) clearInterval(timer); }, 1000);
   } else if (data.mode === 'pause') {
-    // At the top, over the paused video: the player's own controls stay free at the bottom.
-    shade.className = 'shade top';
-    panel.className = 'p top';
-    panel.append(make('div', 'k', data.kicker || 'EN PAUSA'), make('h1', 'small', data.title || ''), make('p', 'sub', data.next || ''));
-    const row = make('div', 'row');
-    const glyph = { play: '▶', previous: '⏮', next: '⏭', list: '≡', language: '🌐', server: '>' };
+    // The paused video, dimmed: what it is and where it stopped at the top, the choices below.
+    shade.className = 'shade pause';
+    const head = make('div', 'head');
+    head.append(make('div', 'k', data.kicker || 'EN PAUSA'), make('h1', '', data.title || ''));
+    if (data.next) head.append(make('p', 'sub', data.next));
+    const duration = Number(data.duration) || 0, at = Math.min(Number(data.at) || 0, duration || Infinity);
+    if (duration > 0) {
+      const time = make('div', 'time'), track = make('div', 'track'), done = make('span');
+      done.style.width = Math.min(100, at / duration * 100).toFixed(1) + '%';
+      track.append(done);
+      time.append(make('span', '', clock(at)), track, make('span', '', clock(duration)), make('span', '', 'quedan ' + Math.max(1, Math.round((duration - at) / 60)) + ' min'));
+      head.append(time);
+    }
+    const bar = make('div', 'bar');
+    const row = make('div', 'acts');
     (data.buttons || []).forEach((entry, index) => {
-      const button = option(make('button', 'b'), index);
-      button.append(make('span', '', `${glyph[entry.icon] || ''}  ${entry.label}`));
-      if (entry.detail) button.append(make('small', '', entry.detail));
+      const button = option(make('button', 'a' + (entry.image ? ' wide' : '') + (entry.current ? ' now' : '')), index);
+      if (entry.image) { const thumb = image(make('span', 'th'), entry.image); thumb.append(icon(entry.icon)); button.append(thumb); }
+      else { const circle = make('span', 'ic'); circle.append(icon(entry.icon)); button.append(circle); }
+      const text = make('span', 'tx');
+      text.append(make('strong', '', entry.label || ''));
+      if (entry.detail) text.append(make('small', '', entry.detail));
+      button.append(text);
       row.append(button);
     });
-    panel.append(row, make('p', 'hint', data.hint || '↑ para elegir · ↓ para volver al vídeo'));
+    hint = make('p', 'hint');
+    bar.append(row, hint);
+    wrap.append(head);
+    panel.className = 'p-none';
+    panel.append(bar);
   } else if (data.mode === 'last') {
     panel.append(make('div', 'k', 'TERMINASTE'), make('h1', '', data.title || ''), make('p', 'sub', 'Es el último capítulo disponible por ahora.'));
-    const back = option(make('button', 'b'), 0); back.append(make('span', '', data.episodes === false ? 'Volver al inicio' : 'Ver capítulos'));
+    const back = option(make('button', 'b'), 0); back.append(icon(data.episodes === false ? 'home' : 'list'), make('span', '', data.episodes === false ? 'Volver al inicio' : 'Ver capítulos'));
     panel.append(back);
   } else {
     panel.append(make('div', 'k', 'TERMINASTE'), make('h1', '', data.title || ''), make('p', 'sub', (data.options || []).length ? '¿Vuelves al inicio o ves algo parecido?' : ''));
     const row = make('div', 'row');
-    const home = option(make('div', 'home'), 0); home.append(make('div', 'i', '⌂'), make('div', '', 'Volver al inicio'));
+    const home = option(make('div', 'home'), 0); home.append(icon('home'), make('div', '', 'Volver al inicio'));
     row.append(home);
     (data.options || []).slice(0, 4).forEach((entry, index) => {
       const tile = option(make('div', 'tile'), index + 1);
@@ -224,13 +291,22 @@ export function holyEndCard(data) {
     });
     panel.append(row);
   }
-  const focus = (index, stopped) => {
-    options.forEach((node, at) => node.classList.toggle('f', at === index));
-    if (data.mode === 'pause' && index >= 0) options[index]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    if (stopped && fill) { clearInterval(timer); fill.style.transition = 'none'; fill.style.width = '0'; label.textContent = '▶  Ver ahora'; }
+  // Keys shown as keys; the pause menu says how to leave it and how to come back.
+  const keys = text => {
+    if (!hint) return;
+    hint.textContent = '';
+    for (const part of String(text || '').split(' · ')) {
+      const [key, ...rest] = part.split(' ');
+      const item = make('span'); item.append(make('b', '', key), document.createTextNode(rest.join(' '))); hint.append(item);
+    }
   };
+  function focus(index, stopped) {
+    options.forEach((node, at) => node.classList.toggle('f', at === index));
+    if (data.mode === 'pause') keys(index >= 0 ? data.hint || '←→ Elegir · OK Aceptar · ↓ Controles del vídeo' : data.hintOut || '↑ Volver al menú · OK Seguir viendo');
+    if (stopped && fill) { clearInterval(timer); fill.style.transition = 'none'; fill.style.width = '0'; label.textContent = 'Ver ahora'; }
+  }
   focus(data.mode === 'pause' ? (Number.isInteger(data.start) ? data.start : -1) : 0, false);
-  wrap.append(shade, panel); root.append(style, wrap);
+  wrap.append(panel); root.append(wrap);
   document.documentElement.append(host);
   window.__holyEnd = { focus, remove() { clearInterval(timer); host.remove(); } };
   return true;

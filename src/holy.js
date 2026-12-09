@@ -182,15 +182,41 @@ export function bestResults(groups, query, preferred = {}) {
     }).slice(0, 12).map(entry => entry.item);
 }
 
-// A show's seasons (or blocks of episodes) as wide rows of playable episodes.
-export function episodeRows(show, seasons) {
-  return seasons.map((season, index) => ({
-    id: 'season-' + index, title: season.title, layout: 'landscape',
-    items: season.episodes.map(episode => ({
-      source: show.source, kind: show.kind, title: show.title, poster: show.poster, genres: show.genres || [], overview: show.overview || '',
-      show: show.show, url: episode.url, episode: episode.episode || null, subtitle: episode.label, backdrop: episode.still || show.backdrop || ''
-    }))
-  }));
+// A show's seasons (or blocks of episodes) as wide rows of playable episodes. `progress` (the
+// series' «Continuar viendo» entry) marks the episode in progress with its bar and minute, the
+// ones before it as seen, and — once it is finished — the next one as «Siguiente».
+export function episodeRows(show, seasons, progress = null) {
+  const at = progress && typeof progress === 'object' ? progress : null;
+  const number = Number(at?.episode) || 0;
+  const flat = seasons.flatMap(season => season.episodes || []);
+  const current = at ? flat.findIndex(episode => episode.url === at.url) : -1;
+  const upNext = current >= 0 && at.finished ? flat[current + 1]?.url || '' : '';
+  return seasons.map((season, index) => {
+    // On its card an episode drops the row's own name («Romance Dawn 02 · El hombre…» → «El hombre…»).
+    const base = String(season.title || '').split(' · ')[0].trim();
+    const short = label => {
+      const text = String(label || '');
+      if (!base || !text.toLowerCase().startsWith(base.toLowerCase())) return '';
+      return text.slice(base.length).replace(/^\s*\d*\s*·?\s*/, '').trim();
+    };
+    const items = season.episodes.map(episode => {
+      const item = {
+        source: show.source, kind: show.kind, title: show.title, poster: show.poster, genres: show.genres || [], overview: episode.overview || show.overview || '',
+        show: show.show, url: episode.url, episode: episode.episode || null, subtitle: episode.label, backdrop: episode.still || show.backdrop || '', ep: true
+      };
+      const name = short(episode.label);
+      if (name) item.name = name;
+      if (at && episode.url === at.url) {
+        if (at.finished) item.watched = true;
+        else if (at.t > 20) Object.assign(item, { resume: true, t: at.t, duration: at.duration, percent: at.duration ? Math.max(2, Math.min(99, Math.round(at.t / at.duration * 100))) : 0 });
+      } else if (episode.url === upNext) item.upNext = true;
+      else if (number && Number(episode.episode) && Number(episode.episode) < number && current >= 0) item.watched = true;
+      return item;
+    });
+    const seen = items.filter(item => item.watched).length;
+    const count = items.length + (items.length === 1 ? ' capítulo' : ' capítulos');
+    return { id: 'season-' + index, title: season.title, layout: 'landscape', note: seen === items.length ? count + ' · visto' : seen ? count + ' · ' + seen + ' vistos' : count, items };
+  });
 }
 
 // 87 → green, 60 → amber, lower → grey: how sure Holy is that you'll like it.

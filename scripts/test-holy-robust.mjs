@@ -871,14 +871,23 @@ try {
     assert.deepEqual(bridge.session.card.options.map(option => option.action + (option.item ? ' ' + option.item.episode : '')), ['resume', 'play 1177', 'play 1179', 'episodes']);
     const panel = drawn.find(expression => expression.includes('"mode":"pause"'));
     assert.ok(panel.includes('Anterior') && panel.includes('Episodio 1177') && panel.includes('Siguiente') && panel.includes('Capítulos'));
-    assert.ok(drawn.at(-1).includes('holyCard="menu"'));
-    await key(39); assert.equal(bridge.session.card.focus, -1);
-    await key(38); assert.equal(bridge.session.card.focus, 0); assert.ok(drawn.some(expression => expression.includes('holyCard="1"')));
+    // It opens lit on «Seguir viendo» (OK resumes, as in the player), with where the video stopped.
+    assert.ok(drawn.at(-1).includes('holyCard="1"'));
+    assert.equal(bridge.session.card.focus, 0);
+    assert.ok(panel.includes('"start":0') && panel.includes('"at":600') && panel.includes('"duration":1400'));
     await key(39); await key(39); assert.equal(bridge.session.card.focus, 2);
-    await key(40); assert.equal(bridge.session.card.focus, -1);
+    // ↓ hands OK and the arrows back to the player; there only ↑ comes back.
+    await key(40); assert.equal(bridge.session.card.focus, -1); assert.ok(drawn.at(-1).includes('holyCard="menu"') || drawn.some(expression => expression.includes('focus(-1,true)')));
+    await key(39); assert.equal(bridge.session.card.focus, -1);
+    await key(38); assert.equal(bridge.session.card.focus, 0);
+    // The magic remote's pointer lights an option; OK then chooses it.
+    await bridge.event({ method: 'Runtime.bindingCalled', params: { name: '__lgLabCommand', executionContextId: 9, payload: JSON.stringify({ action: 'card', focus: 3 }) } });
+    assert.equal(bridge.session.card.focus, 3);
+    await bridge.event({ method: 'Runtime.bindingCalled', params: { name: '__lgLabCommand', executionContextId: 9, payload: JSON.stringify({ action: 'card', focus: 9 }) } });
+    assert.equal(bridge.session.card.focus, 3, 'An option that does not exist is ignored');
     // «Seguir viendo» plays the video again; playing hides the panel.
     const beforeResume = calls.length;
-    await key(38); await key(13);
+    await key(40); await key(38); await key(13);
     assert.equal(video.paused, false, 'Seguir viendo must explicitly resume the observed feature');
     assert.ok(calls.slice(beforeResume).some(call => call.method === 'Runtime.evaluate' && call.params.expression === resumeSource(1400) && call.params.userGesture === true && call.params.awaitPromise === true), 'The pause action must request the feature duration with a user gesture');
     video = { ...video, paused: false, t: 601 }; await bridge.watch();
@@ -1019,7 +1028,7 @@ try {
       assert.equal((await fetch(base + '/holy-api/img?u=' + encodeURIComponent('https://evil.example/x.jpg'))).status, 403);
       // Every site's own image host is allowed (AnimeYT's were refused on the TV, 2026-10-23).
       const { IMAGE_HOSTS } = await import('./holy/server.mjs');
-      for (const host of ['image.tmdb.org', 'cdn.jkdesa.com', 'i0.wp.com', 'repelishd.blog', 'cuevana3c.pro', 'doramasmp4.cyou', 'animeyt.cc', 'asialiveaction.com', 'doramasflix.io']) assert.ok(IMAGE_HOSTS.test(host), host);
+      for (const host of ['image.tmdb.org', 'cdn.jkdesa.com', 'i0.wp.com', 'repelishd.blog', 'cuevana3c.pro', 'doramasmp4.cyou', 'animeyt.cc', 'asialiveaction.com', 'doramasflix.io', 'onepace.net']) assert.ok(IMAGE_HOSTS.test(host), host);
       assert.equal((await fetch(base + '/holy/..%2F..%2Fetc%2Fpasswd')).status === 200, false);
       const health = await (await fetch(base + '/holy-api/health')).json();
       assert.deepEqual([health.ok, health.library.votes], [true, 1]);

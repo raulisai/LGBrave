@@ -111,7 +111,7 @@
     return () => stop(handle);
   });
 
-  const rows = $derived(episodesView ? episodeRows(episodesView.show, episodesView.seasons) : section === 'buscar' ? searchRows.map(row => (row.layout ? row : withLayout(row))) : section === 'gustos' ? tasteRows.map(row => ({ ...row, layout: row.id.startsWith('pref-') ? 'chip' : 'poster' })) : category ? categoryRows(data, section, category.genre) : sectionRows(data, section));
+  const rows = $derived(episodesView ? episodeRows(episodesView.show, episodesView.seasons, episodesView.progress) : section === 'buscar' ? searchRows.map(row => (row.layout ? row : withLayout(row))) : section === 'gustos' ? tasteRows.map(row => ({ ...row, layout: row.id.startsWith('pref-') ? 'chip' : 'poster' })) : category ? categoryRows(data, section, category.genre) : sectionRows(data, section));
   const profile = $derived(taste || data.taste || null);
   const row = $derived(rows[Math.min(rowIndex, rows.length - 1)]);
   const column = $derived(row ? Math.min(columns[row.id] || 0, row.items.length - 1) : 0);
@@ -488,11 +488,15 @@
       const result = await getJSON(`${base}/holy-api/episodes?source=${encodeURIComponent(show.source)}&show=${encodeURIComponent(show.show)}`, { timeout: 30000 });
       if (episodesView?.token !== token || apiBase !== base) return;
       const seasons = Array.isArray(result?.seasons) ? result.seasons : [];
-      episodesView = { ...view, seasons, loading: false, error: result?.error || (seasons.length ? '' : 'No se encontraron episodios.') };
-      // Back from an episode: its block and position, so the next one is a press away.
-      const number = Number(show.episode) || 0;
+      const progress = result?.progress && typeof result.progress === 'object' ? result.progress : null;
+      episodesView = { ...view, seasons, progress, loading: false, error: result?.error || (seasons.length ? '' : 'No se encontraron episodios.') };
+      // Back from an episode: its block and position, so the next one is a press away. Opened
+      // from the series' card: where the owner goes on (the episode in progress, else the next).
+      const marked = at ? null : episodeRows(show, seasons, progress).flatMap(row => row.items).find(item => item.resume || item.upNext) || null;
+      const target = at || marked?.url || (progress?.finished ? '' : progress?.url || '');
+      const number = at || marked ? Number(show.episode) || 0 : 0;
       seasons.some((season, s) => season.episodes.some((entry, e) => {
-        if (entry.url !== at && !(number && entry.episode === number)) return false;
+        if (entry.url !== target && !(number && entry.episode === number)) return false;
         rowIndex = s; columns = { ...columns, ['season-' + s]: e };
         return true;
       }));
@@ -863,17 +867,22 @@
                   </span>
                 </button>
                 {:else}
-                <button class="card" data-rc={r + ':' + c} class:landscape={shelf.layout === 'landscape'} aria-label={(item.title || '') + (item.subtitle ? ', ' + item.subtitle : '')}
+                <button class="card" data-rc={r + ':' + c} class:landscape={shelf.layout === 'landscape'} class:episode={item.ep} class:seen={item.watched} aria-label={(item.ep ? item.subtitle || item.title : (item.title || '') + (item.subtitle ? ', ' + item.subtitle : '')) + (item.watched ? ', visto' : item.resume ? ', a medias' : item.upNext ? ', siguiente' : '')}
                   onmouseenter={() => hover(r, c)} onmouseleave={unhover} onclick={() => pick(r, c, item)}>
                   <span class="art">
-                    <span class="fallback">{item.title || ''}</span>
+                    <span class="fallback">{item.ep ? '' : item.title || ''}</span>
                     {#if shelf.layout === 'landscape' ? item.backdrop || item.poster : item.poster || item.backdrop}
                       <img src={img(shelf.layout === 'landscape' ? item.backdrop || item.poster : item.poster || item.backdrop)} alt="" loading={c < 8 ? 'eager' : 'lazy'} decoding="async" onload={event => event.currentTarget.classList.add('ready')} onerror={event => event.currentTarget.remove()} />
                     {/if}
                     {#if item.badge && shelf.layout !== 'landscape' && !item.rank}<span class="badge">{item.badge}</span>{/if}
                     {#if languageTag(item.language)}<span class="lang-tag">{languageTag(item.language)}</span>{/if}
                     {#if shelf.layout === 'landscape'}
+                      {#if item.ep}
+                        <span class="caption ep-caption">{#if item.episode}<em>{item.episode}</em>{/if}<span><strong>{item.name || item.subtitle || item.title}</strong>{#if item.resume}<small>{remaining(item.t, item.duration) || 'A medias'}</small>{:else if item.watched}<small>Visto</small>{/if}</span></span>
+                        {#if item.watched}<span class="seen-mark"><Icon name="check" size={22} stroke={3} /></span>{/if}
+                      {:else}
                       <span class="caption"><strong>{item.title}</strong>{#if item.subtitle}<small>{item.subtitle}</small>{/if}</span>
+                      {/if}
                     {/if}
                     {#if item.percent}<span class="progress"><span style:width={item.percent + '%'}></span></span>{/if}
                     {#if item.upNext}<span class="next">Siguiente</span>{/if}
@@ -1012,7 +1021,7 @@
   .pill.red{background:var(--red);border-color:var(--red)}
   .genres{margin:0 0 16px;font-size:22px;color:var(--secondary)}
   .overview{margin:0;font-size:24px;line-height:1.42;color:#d9d9d9;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;text-shadow:0 2px 12px rgba(0,0,0,.8)}
-  .hint{display:flex;align-items:center;gap:14px;margin:24px 0 0;font-size:22px;color:#fff}
+  .hint{display:flex;align-items:center;gap:14px;margin:24px 0 0;font-size:22px;color:#fff;white-space:nowrap;width:max-content;max-width:1700px}
   .key{display:inline-grid;place-items:center;min-width:52px;height:34px;padding:0 10px;border-radius:8px;background:#fff;color:#000;font-size:17px;font-weight:800}
   .red-key{min-width:34px;width:34px;border-radius:50%;background:#e31f26;margin-left:18px}
   .left{color:var(--secondary);margin-left:6px}
@@ -1047,6 +1056,15 @@
   .caption{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;gap:2px;padding:44px 16px 14px;text-align:left;background:linear-gradient(transparent,rgba(0,0,0,.92))}
   .caption strong{font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .caption small{font-size:18px;color:#cfcfcf}
+  /* An episode: its number large, its own title (two lines) and where the owner is in it. */
+  .ep-caption{flex-direction:row;align-items:flex-end;gap:14px;padding:64px 16px 20px}
+  .ep-caption em{flex:none;font-style:normal;font-size:48px;font-weight:800;line-height:.86;letter-spacing:-1px;text-shadow:0 2px 12px rgba(0,0,0,.8)}
+  .ep-caption > span{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .ep-caption strong{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.18}
+  .ep-caption small{font-size:17px;font-weight:600;color:#e6e6e6}
+  .card.seen .art img{filter:brightness(.55) saturate(.6)}
+  .card.seen .ep-caption small{color:#46d369}
+  .seen-mark{position:absolute;top:10px;left:10px;width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;color:#46d369}
   .progress{position:absolute;left:14px;right:14px;bottom:8px;height:6px;border-radius:3px;background:rgba(255,255,255,.3)}
   .progress span{display:block;height:100%;border-radius:3px;background:var(--red)}
   .landscape .progress{bottom:6px}

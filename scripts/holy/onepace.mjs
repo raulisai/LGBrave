@@ -122,7 +122,8 @@ export const onepace = {
     if (show !== SHOW) return [];
     return (await arcsFrom(load)).flatMap(blocks).map(({ arc, parts, title }) => ({
       title: title + (parts.every(part => !part.sub && !part.dub) ? ' · subtítulos en inglés' : ''),
-      episodes: parts.map(part => ({ url: partURL(part.slug), episode: part.number, label: label(arc, part), still: part.still }))
+      episodes: parts.map(part => ({ url: partURL(part.slug), episode: part.number, label: label(arc, part), still: part.still,
+        ...(part.overview ? { overview: part.overview.slice(0, 320) } : {}) }))
     }));
   },
   // The versions this part has: Spanish subtitles (Japanese audio) and Latin dub when One Pace
