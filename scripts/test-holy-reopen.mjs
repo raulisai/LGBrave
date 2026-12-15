@@ -2,7 +2,7 @@
 // once and continued, never after the owner left, switched apps, paused or switched the TV off.
 import assert from 'node:assert/strict';
 import {LabRuntime, LAUNCH_HOLY, REOPEN} from './lab-runtime.mjs';
-import {HolyBridge, recoverableClose, closeVerdict, SEEN_FRESH, HIDDEN_GRACE} from './holy/holy-bridge.mjs';
+import {HolyBridge, recoverableClose, closeVerdict, SEEN_FRESH, HIDDEN_GRACE, parseTVMemory, TV_MEMORY_COMMAND} from './holy/holy-bridge.mjs';
 import {autoplaySource} from './holy/page-scripts.mjs';
 
 let passed = 0;
@@ -14,12 +14,17 @@ const playingSession = (now, extra = {}) => {
   return session;
 };
 
-await check('Only a close of a visible, advancing video away from its end can be undone', () => {
+await check('A close is undone unless the owner left, paused, hid the app or reached the credits', () => {
   const now = 1_000_000;
   assert.equal(recoverableClose(playingSession(now), 'target_closed', {now}), true);
   assert.equal(recoverableClose(playingSession(now), 'render_process_gone', {now}), false);
   assert.equal(recoverableClose(playingSession(now), 'target_closed', {now, exiting:true}), false);
-  assert.equal(recoverableClose(playingSession(now, {phase:'opening'}), 'target_closed', {now}), false);
+  // City Hunter 13/12 and 14/12: the TV closed Holy while the chosen episode was still opening.
+  assert.equal(recoverableClose(playingSession(now, {phase:'opening', seen:null, shown:null}), 'target_closed', {now}), true, 'opening');
+  assert.equal(recoverableClose(playingSession(now, {phase:'resolving', seen:null, shown:null}), 'target_closed', {now}), true, 'resolving');
+  assert.equal(closeVerdict(playingSession(now, {phase:'opening', seen:{at:now - 500, playing:false, hidden:true, t:0, d:0}, shown:null}), 'target_closed', {now}), 'hidden', 'opening behind another app');
+  assert.equal(closeVerdict(playingSession(now, {phase:'failed'}), 'target_closed', {now}), 'phase');
+  assert.equal(closeVerdict(playingSession(now, {userPaused:true}), 'target_closed', {now}), 'paused');
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 1000, playing:false, hidden:false, t:791, d:1397}}), 'target_closed', {now}), false, 'paused');
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 1000, playing:true, hidden:true, t:791, d:1397}}), 'target_closed', {now}), false, 'behind another app');
   assert.equal(closeVerdict(playingSession(now, {seen:{at:now - 1000, playing:false, hidden:true, t:791, d:1397}, shown:{at:now - 60000, playing:true, hidden:false, t:740, d:1397}}), 'target_closed', {now}), 'hidden', 'Home pressed a minute ago');
@@ -27,7 +32,9 @@ await check('Only a close of a visible, advancing video away from its end can be
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 500, playing:false, hidden:true, t:792, d:1397}, shown:{at:now - 1500, playing:true, hidden:false, t:791, d:1397}}), 'target_closed', {now}), true, 'hidden while closing');
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 500, playing:true, hidden:true, t:792, d:1397}, shown:{at:now - HIDDEN_GRACE - 1, playing:true, hidden:false, t:788, d:1397}}), 'target_closed', {now}), false, 'hidden too long');
   assert.equal(closeVerdict(playingSession(now, {seen:null, shown:null}), 'target_closed', {now}), 'unseen');
-  assert.equal(recoverableClose(playingSession(now, {seen:{at:now - SEEN_FRESH - 1, playing:true, hidden:false, t:791, d:1397}}), 'target_closed', {now}), false, 'stale');
+  // City Hunter 13/12: closed while Holy moved a stuck video to another server (last frame 30 s old).
+  assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 30000, playing:true, hidden:false, t:82, d:3853}}), 'target_closed', {now}), true, 'during a rescue');
+  assert.equal(closeVerdict(playingSession(now, {seen:{at:now - 30000, playing:false, hidden:false, t:82, d:3853}}), 'target_closed', {now}), '', 'old paused frame is not a pause now');
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 1000, playing:true, hidden:false, t:1370, d:1397}}), 'target_closed', {now}), false, 'credits');
   assert.equal(recoverableClose(playingSession(now, {item:{...item, url:'http://x/'}}), 'target_closed', {now}), false);
 });
@@ -159,6 +166,40 @@ await check('Whatever the owner opened first is left alone', async () => {
   assert.equal(elsewhere.played.length, 0);
   const none = bridgeLike();
   assert.equal(await HolyBridge.prototype.resumeAfterClose.call(none.self, null), false);
+});
+
+// The TV's memory during playback (evidence for its own closes): one read at a time, every 30 s.
+await check('The TV memory read is parsed and sampled at most every 30 s', async () => {
+  assert.deepEqual(parseTVMemory('MemAvailable:197 SwapFree:516 CmaFree:27 web:146'), {availMB:197, swapFreeMB:516, cmaFreeMB:27, webMB:146});
+  assert.equal(parseTVMemory('Permission denied'), null);
+  assert.match(TV_MEMORY_COMMAND, /\/proc\/meminfo/); assert.doesNotMatch(TV_MEMORY_COMMAND, /luna-send|kill|rm |>\s*\/(?!dev\/null)/, 'read-only');
+  const answers = ['MemAvailable:180 SwapFree:500 CmaFree:30 web:150', 'MemAvailable:120 SwapFree:400 CmaFree:12 web:240', 'MemAvailable:150 SwapFree:420 CmaFree:20 web:200'];
+  const calls = [];
+  const self = {tvRun:async command => { calls.push(command); return answers.shift(); }, tvMemoryEvery:30000};
+  const session = {};
+  let clock = 1_000_000; const realNow = Date.now; Date.now = () => clock;
+  try {
+    await HolyBridge.prototype.sampleTVMemory.call(self, session);
+    await HolyBridge.prototype.sampleTVMemory.call(self, session);
+    assert.equal(calls.length, 1, 'not again within 30 s');
+    clock += 30000; await HolyBridge.prototype.sampleTVMemory.call(self, session);
+    clock += 30000; await HolyBridge.prototype.sampleTVMemory.call(self, session);
+    assert.equal(session.tvMemory.availMB, 150); assert.equal(session.tvMemoryLow.availMB, 120, 'lowest kept');
+    clock += 5000;
+    const detail = HolyBridge.prototype.tvMemoryDetail.call(self, session);
+    assert.deepEqual(detail, {tvAvailMB:150, tvSwapFreeMB:420, tvCmaFreeMB:20, tvWebMB:200, tvMemoryAgeS:5, tvAvailMinMB:120});
+    assert.deepEqual(HolyBridge.prototype.tvMemoryDetail.call(self, {}), {});
+    const failing = {tvRun:async () => { throw Error('sin TV'); }, tvMemoryEvery:30000}, quiet = {};
+    for (let i = 0; i < 5; i++) { clock += 30000; await HolyBridge.prototype.sampleTVMemory.call(failing, quiet); }
+    assert.equal(quiet.tvMemoryFailures, 3, 'stops after three failures');
+    const none = {}; await HolyBridge.prototype.sampleTVMemory.call({tvRun:null}, none); assert.equal(none.tvMemory, undefined);
+  } finally { Date.now = realNow; }
+});
+await check('The runtime lends the reserved session to the bridge for those reads', async () => {
+  const f = fixture();
+  await f.runtime.step();
+  f.open([holyTarget('h5')]); await f.runtime.step();
+  assert.equal(typeof f.bridges.at(-1).options.tvRun, 'function');
 });
 
 console.log(`test-holy-reopen: ${passed} correctas`);

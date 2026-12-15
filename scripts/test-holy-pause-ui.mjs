@@ -193,7 +193,8 @@ await check('The pause menu shows at once even when the site\'s episode list is 
   assert.ok(f.panels().at(-1).includes('Anterior') && f.panels().at(-1).includes('Parte 20'), 'redrawn once it arrived');
   assert.deepEqual(f.bridge.session.card.options.map(option => option.action), ['resume', 'play', 'play', 'episodes']);
   // Pictures go through Holy's own proxy (onepace.net refuses them to pixeldrain's page).
-  const proxied = new URL('/holy-api/img?u=' + encodeURIComponent('https://onepace.net/s22.jpg'), f.bridge.home).href;
+  // …and ask for a copy near the card's size (w=400).
+  const proxied = new URL('/holy-api/img?u=' + encodeURIComponent('https://onepace.net/s22.jpg') + '&w=400', f.bridge.home).href;
   assert.ok(f.panels().at(-1).includes(proxied), 'the next part\'s picture comes from Holy');
   assert.equal(f.bridge.picture('http://x.example/a.jpg'), '');
   await f.bridge.stop();

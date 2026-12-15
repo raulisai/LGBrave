@@ -15,7 +15,7 @@ export class PlaybackLog {
         host: host(session?.target), phase: session?.phase || '', position: session?.position?.t || 0,
         requestedKind: kind(session?.choice?.kind), playingKind: kind(session?.versionKind || session?.versions?.find(version=>version.id===session?.version)?.kind),
         duration: session?.position?.d || 0, attempts: session?.rescues || 0 };
-      for (const key of ['reason', 'elapsedMs', 'ready', 'network', 'mediaError', 'bufferAhead', 'paused', 'seconds', 'phase', 'count', 'heapMB', 'resume', 'shownMs', 'seenMs', 'seenPlaying', 'seenHidden']) {
+      for (const key of ['reason', 'elapsedMs', 'ready', 'network', 'mediaError', 'bufferAhead', 'paused', 'seconds', 'phase', 'count', 'heapMB', 'resume', 'shownMs', 'seenMs', 'seenPlaying', 'seenHidden', 'tvAvailMB', 'tvSwapFreeMB', 'tvCmaFreeMB', 'tvWebMB', 'tvMemoryAgeS', 'tvAvailMinMB']) {
         if (['string', 'number', 'boolean'].includes(typeof detail[key])) row[key] = typeof detail[key] === 'string' ? redact(detail[key]).slice(0, 200) : detail[key];
       }
       mkdirSync(dirname(this.file), { recursive: true });

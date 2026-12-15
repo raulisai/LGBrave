@@ -20,7 +20,51 @@ import { packHome } from '../../src/holy.js';
 // only fetches from the sites' own image hosts.
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.json': 'application/json' };
 // Every connector's image hosts (test-holy-robust checks the catalogue's images are all covered).
-export const IMAGE_HOSTS = /(^|\.)(anilist\.co|image\.tmdb\.org|jkdesa\.com|jkanime\.net|wp\.com|repelishd\.blog|cuevana3[a-z]?\.pro|doramasmp4\.cyou|animeyt\.cc|asialiveaction\.com|doramasflix\.(io|in)|doramasia\.com|mytsumi\.com|onlyflix\.to|ytimg\.com|cnddim\.xyz|onepace\.net)$/;
+export const IMAGE_HOSTS = /(^|\.)(anilist\.co|image\.tmdb\.org|jkdesa\.com|jkanime\.net|wp\.com|repelishd\.[a-z]{2,12}|cuevana3[a-z]?\.pro|doramasmp4\.cyou|animeyt\.cc|asialiveaction\.com|doramasflix\.(io|in)|doramasia\.com|mytsumi\.com|onlyflix\.to|ytimg\.com|cnddim\.xyz|onepace\.net)$/;
+// Sites move their picture servers too (RePelisHD: img.repelishd.hair on 13/12, img.repelishd.ws
+// on 15/12; 764 posters refused). A picture host named like one of the owner's sites is theirs:
+// the label before the domain ending must equal the site's (img.repelishd.ws ↔ repelishd.blog).
+export const brandOf = host => { const labels = String(host || '').toLowerCase().split('.').filter(Boolean); return labels.length >= 2 ? labels.at(-2) : ''; };
+export function siteBrands(catalog) {
+  const brands = new Set();
+  try {
+    for (const source of catalog?.sources?.() || []) {
+      const connector = catalog.connector?.(source.id);
+      for (const address of [catalog.sites?.currentSite?.(connector), connector?.site]) {
+        let brand = ''; try { brand = brandOf(new URL(address).hostname); } catch { /* Not an address. */ }
+        if (brand.length >= 5) brands.add(brand);
+      }
+    }
+  } catch { /* A catalogue without sources has no extra brands. */ }
+  return brands;
+}
+export const imageHostAllowed = (host, brands = new Set()) => IMAGE_HOSTS.test(host) || brands.has(brandOf(host));
+// A copy near the size it is shown at (`w`: the card's width in TV pixels). The TV decodes every
+// picture whole: a 1280×720 TMDB backdrop is 3.7 MB of memory and a 1440×1080 One Pace still 6 MB,
+// inside 400 px cards. Only sites that publish smaller sizes are asked; others keep the original.
+const TMDB_SIZES = [92, 154, 185, 300, 342, 500, 780, 1280];
+const NEXT_SIZES = [640, 750, 828, 1080, 1200, 1920];
+export function sizedImage(url, width) {
+  const w = Math.round(Number(width));
+  if (!(w >= 80 && w <= 1920)) return url;
+  const want = w * 1.25; // focused cards grow a little
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === 'image.tmdb.org') {
+      const match = /^\/t\/p\/(w\d+|original)\//.exec(parsed.pathname);
+      const size = TMDB_SIZES.find(value => value >= want);
+      const current = match?.[1] === 'original' ? Infinity : Number(match?.[1]?.slice(1));
+      if (!match || !size || size >= current) return url;
+      parsed.pathname = parsed.pathname.replace(match[0], `/t/p/w${size}/`);
+      return parsed.href;
+    }
+    if (/(^|\.)onepace\.net$/.test(parsed.hostname) && /^\/_next\/static\/media\/[\w.-]+\.(?:jpe?g|png)$/i.test(parsed.pathname)) {
+      const size = NEXT_SIZES.find(value => value >= want) || 1920;
+      return `https://onepace.net/_next/image?url=${encodeURIComponent(parsed.pathname)}&w=${size}&q=75`;
+    }
+  } catch { /* Not an address: the proxy refuses it below. */ }
+  return url;
+}
 const loopback = ip => ip === '::1' || (isIP(ip || '') === 4 && ip.startsWith('127.'));
 const local = ip => {
   if (ip === '::1') return true;
@@ -124,10 +168,12 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
     try { if (Date.now() - statSync(path).atimeMs > 14 * 86400000) unlinkSync(path); } catch { /* Gone already. */ }
   }
   const pending = new Map();
+  let brands = null, brandsAt = 0;
+  const knownBrands = () => { if (!brands || Date.now() - brandsAt > 60000) { brands = siteBrands(catalog); brandsAt = Date.now(); } return brands; };
   async function image(url) {
     const parsed = new URL(url);
     if (parsed.protocol === 'http:') parsed.protocol = 'https:';
-    if (parsed.protocol !== 'https:' || !IMAGE_HOSTS.test(parsed.hostname)) { diagnostics.event('http', 'image-host-refused', { host: parsed.hostname }, 'warn'); throw Error('host'); }
+    if (parsed.protocol !== 'https:' || !imageHostAllowed(parsed.hostname, knownBrands())) { diagnostics.event('http', 'image-host-refused', { host: parsed.hostname }, 'warn'); throw Error('host'); }
     const key = createHash('sha1').update(url).digest('hex');
     const path = join(imageDir, key);
     if (existsSync(path) || existsSync(path + '.type')) {
@@ -369,7 +415,7 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
         catalog.refresh().catch(() => {});
         res.end('{"ok":true}');
       } else if (url.pathname === '/holy-api/img') {
-        const { body, type } = await image(url.searchParams.get('u') || '');
+        const { body, type } = await image(sizedImage(url.searchParams.get('u') || '', url.searchParams.get('w')));
         // «sandbox» keeps a script inside a hostile SVG from running if someone opens the picture itself.
         res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=604800, immutable', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" }).end(body);
       } else if (url.pathname.startsWith(HOME_PATH)) {

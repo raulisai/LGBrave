@@ -137,7 +137,8 @@
   const focused = $derived(pointed || row?.items[Math.max(0, column)] || null);
   let preview = $state(null);
   const sourceName = id => data.sources.find(source => source.id === id)?.name || '';
-  const img = url => !url ? '' : apiBase ? `${apiBase}/holy-api/img?u=${encodeURIComponent(url)}` : url;
+  // width: the card's size on screen, so the computer sends a smaller copy when the site has one.
+  const img = (url, width = 0) => !url ? '' : apiBase ? `${apiBase}/holy-api/img?u=${encodeURIComponent(url)}${width ? '&w=' + width : ''}` : url;
   // Messages fade on their own once there is something to look at.
   let noticeTimer;
   $effect(() => {
@@ -923,7 +924,7 @@
                   <span class="art">
                     <span class="fallback">{item.ep ? '' : item.title || ''}</span>
                     {#if shelf.layout === 'landscape' ? item.backdrop || item.poster : item.poster || item.backdrop}
-                      <img src={img(shelf.layout === 'landscape' ? item.backdrop || item.poster : item.poster || item.backdrop)} alt="" loading={c < 8 ? 'eager' : 'lazy'} decoding="async" onload={event => event.currentTarget.classList.add('ready')} onerror={event => event.currentTarget.remove()} />
+                      <img src={img(shelf.layout === 'landscape' ? item.backdrop || item.poster : item.poster || item.backdrop, cardWidth(shelf.layout))} alt="" loading={c < 8 ? 'eager' : 'lazy'} decoding="async" onload={event => event.currentTarget.classList.add('ready')} onerror={event => event.currentTarget.remove()} />
                     {/if}
                     {#if item.badge && shelf.layout !== 'landscape' && !item.rank}<span class="badge">{item.badge}</span>{/if}
                     {#if languageTag(item.language)}<span class="lang-tag">{languageTag(item.language)}</span>{/if}

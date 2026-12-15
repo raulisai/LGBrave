@@ -54,20 +54,38 @@ export const directVideoFile = url => /^https:\/\/pixeldrain\.(?:net|com)\/api\/
 // Owner's Home keeps it hidden much longer before the TV ever closes it.
 export const HIDDEN_GRACE = 3000;
 // Why a close is not taken as accidental ('' when it is), written with player-disconnected.
+// Logs 31/10–15/12: the TV also closes Holy while a chosen title is still opening (City Hunter
+// 13/12 and 14/12) and while Holy moves a stuck video to another server (13/12, last frame 30 s
+// old). Those are continued too; a paused video, a page hidden for a while, the credits or the
+// owner's own exit are not.
 export function closeVerdict(session, reason, { now = Date.now(), exiting = false } = {}) {
   const seen = session?.seen, shown = session?.shown;
   if (reason !== 'target_closed') return 'reason';
   if (exiting) return 'exiting';
+  if (!/^https:\/\//.test(String(session?.item?.url || '')) || session?.item?.isShow) return 'item';
+  const hidden = seen?.hidden && (!shown || now - shown.at > HIDDEN_GRACE);
+  if (['resolving', 'opening'].includes(session?.phase)) return hidden ? 'hidden' : '';
   if (session?.phase !== 'playing') return 'phase';
-  if (!seen || !shown) return 'unseen';
-  if (now - shown.at > SEEN_FRESH) return seen.hidden ? 'hidden' : seen.playing ? 'stale' : 'paused';
-  if (!seen.hidden && !seen.playing) return 'paused';
-  if (seen.hidden && now - shown.at > HIDDEN_GRACE) return 'hidden';
-  if (shown.d > 0 && shown.d - shown.t < 45) return 'credits';
-  if (!/^https:\/\//.test(String(session.item?.url || '')) || session.item?.isShow) return 'item';
+  if (!seen) return 'unseen';
+  if (hidden) return 'hidden';
+  if (session.userPaused || !seen.hidden && !seen.playing && now - seen.at <= SEEN_FRESH) return 'paused';
+  const last = shown || seen;
+  if (last.d > 0 && last.d - last.t < 45) return 'credits';
   return '';
 }
 export const recoverableClose = (session, reason, options) => !closeVerdict(session, reason, options);
+// The TV's memory while a video plays: one short read every 30 s through the reserved SSH
+// session (no app, no navigation). The TV denies its own reason for closing an app to the
+// developer user, so this is the only evidence of memory pressure before a close.
+export const TV_MEMORY_EVERY = 30000;
+export const TV_MEMORY_COMMAND = "awk '/^(MemAvailable|SwapFree|CmaFree):/{printf \"%s%d \",$1,$2/1024}' /proc/meminfo; " +
+  "w=0; for p in $(pidof WebAppMgr); do r=$(awk '/^Vm(RSS|Swap):/{s+=$2} END{print s+0}' /proc/$p/status 2>/dev/null); w=$((w+${r:-0})); done; echo \"web:$((w/1024))\"";
+export function parseTVMemory(text) {
+  const value = {};
+  for (const [, key, number] of String(text || '').matchAll(/(MemAvailable|SwapFree|CmaFree|web):(\d+)/g)) value[key] = Number(number);
+  if (!('MemAvailable' in value)) return null;
+  return { availMB: value.MemAvailable, swapFreeMB: value.SwapFree ?? -1, cmaFreeMB: value.CmaFree ?? -1, webMB: value.web ?? -1 };
+}
 export class HolyBridge extends BrowserBridge {
   constructor(cdp, options = {}) {
     super(cdp, { ...options, toolbar: false, home: origin() + HOME_PATH, packagedHome: packagedPrefix + 'index.html' });
@@ -105,6 +123,8 @@ export class HolyBridge extends BrowserBridge {
     // The episode the TV closed by accident (lab-runtime reopenAfterClose): continued on connect.
     this.resume = options.resume || null;
     this.resumeWait = options.resumeWait || 15000;
+    this.tvRun = typeof options.tvRun === 'function' ? options.tvRun : null;
+    this.tvMemoryEvery = options.tvMemoryEvery || TV_MEMORY_EVERY;
   }
   // Once Holy's home is on screen again, the interrupted title continues where it was saved.
   // Anything the owner does first (another title, Back, a player already open) wins.
@@ -120,6 +140,24 @@ export class HolyBridge extends BrowserBridge {
     await this.play({ ...resume.item, ...(resume.version ? { version: resume.version } : {}), ...(resume.versionKind ? { versionKind: resume.versionKind } : {}) });
     if (this.session) this.recordPlayback('resumed-after-close', this.session, { reason: resume.relaunched ? 'relaunched' : 'reopened' });
     return true;
+  }
+  // One read at a time, at most every tvMemoryEvery; three failures in a row stop it for the session.
+  async sampleTVMemory(session) {
+    if (!this.tvRun || this.tvMemoryBusy || (session.tvMemoryFailures || 0) >= 3 || Date.now() - (session.tvMemoryAt || 0) < this.tvMemoryEvery) return;
+    this.tvMemoryBusy = true; session.tvMemoryAt = Date.now();
+    try {
+      const memory = parseTVMemory(await this.tvRun(TV_MEMORY_COMMAND, 5000));
+      if (!memory) throw Error('sin datos');
+      session.tvMemoryFailures = 0;
+      session.tvMemory = { at: Date.now(), ...memory };
+      if (!session.tvMemoryLow || memory.availMB < session.tvMemoryLow.availMB) session.tvMemoryLow = session.tvMemory;
+    } catch { session.tvMemoryFailures = (session.tvMemoryFailures || 0) + 1; }
+    finally { this.tvMemoryBusy = false; }
+  }
+  tvMemoryDetail(session) {
+    const tv = session?.tvMemory;
+    if (!tv) return {};
+    return { tvAvailMB: tv.availMB, tvSwapFreeMB: tv.swapFreeMB, tvCmaFreeMB: tv.cmaFreeMB, tvWebMB: tv.webMB, tvMemoryAgeS: Math.round((Date.now() - tv.at) / 1000), tvAvailMinMB: session.tvMemoryLow?.availMB ?? tv.availMB };
   }
   recordPlayback(event, session, detail = {}) {
     if (session?.opened) detail = { elapsedMs: Date.now() - session.opened, ...detail };
@@ -245,7 +283,7 @@ export class HolyBridge extends BrowserBridge {
       }
       const { seen, shown } = this.session, ago = value => value ? Date.now() - value.at : -1;
       this.recordPlayback('player-disconnected', this.session, { reason, resume: verdict || 'yes',
-        seenMs: ago(seen), seenPlaying: !!seen?.playing, seenHidden: !!seen?.hidden, shownMs: ago(shown) });
+        seenMs: ago(seen), seenPlaying: !!seen?.playing, seenHidden: !!seen?.hidden, shownMs: ago(shown), ...this.tvMemoryDetail(this.session) });
     }
     if (this.session && !sessionId && method === 'Page.frameNavigated' && !params.frame.parentId && params.frame.url === 'about:blank')
       this.recordPlayback('player-blank', this.session, { reason: 'top-frame-about-blank' });
@@ -733,7 +771,10 @@ export class HolyBridge extends BrowserBridge {
         const safety = { closes: results.reduce((sum, frame) => sum + (frame.blockedCloses || 0), 0), heapMB: Math.max(0, ...results.map(frame => frame.heapMB || 0)) };
         if (safety?.closes > (session.blockedCloses || 0)) this.recordPlayback('player-exit-blocked', session, { reason: 'script-close', count: safety.closes });
         if (safety) session.blockedCloses = safety.closes;
-        const sample = { seconds: Math.round(best.t), duration: best.d, ready: best.ready, network: best.network, mediaError: best.mediaError, bufferAhead: Math.round(best.bufferAhead || 0), paused: best.paused, frameCount: results.length, heapMB: safety?.heapMB || 0 };
+        this.sampleTVMemory(session).catch(() => {});
+        const tv = session.tvMemory;
+        const sample = { seconds: Math.round(best.t), duration: best.d, ready: best.ready, network: best.network, mediaError: best.mediaError, bufferAhead: Math.round(best.bufferAhead || 0), paused: best.paused, frameCount: results.length, heapMB: safety?.heapMB || 0,
+          ...(tv ? { tvAvailMB: tv.availMB, tvSwapFreeMB: tv.swapFreeMB, tvCmaFreeMB: tv.cmaFreeMB, tvWebMB: tv.webMB } : {}) };
         session.samples = [...(session.samples || []), sample].slice(-12);
       }
       if (session.resumePending && best) {
@@ -998,9 +1039,9 @@ export class HolyBridge extends BrowserBridge {
   }
   // A site's picture through Holy's own image proxy: onepace.net refuses its pictures to other
   // pages (403 from pixeldrain's), and the proxy also keeps them cached.
-  picture(url) {
+  picture(url, width = 400) {
     if (!/^https:\/\//.test(String(url || ''))) return '';
-    try { return /^https?:$/.test(new URL(this.home).protocol) ? new URL('/holy-api/img?u=' + encodeURIComponent(url), this.home).href : url; } catch { return url; }
+    try { return /^https?:$/.test(new URL(this.home).protocol) ? new URL('/holy-api/img?u=' + encodeURIComponent(url) + (width ? '&w=' + width : ''), this.home).href : url; } catch { return url; }
   }
   serverLabel(url) {
     try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'Servidor'; }

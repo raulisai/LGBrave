@@ -1030,6 +1030,21 @@ try {
       // Every site's own image host is allowed (AnimeYT's were refused on the TV, 2026-10-23).
       const { IMAGE_HOSTS } = await import('./holy/server.mjs');
       for (const host of ['image.tmdb.org', 'cdn.jkdesa.com', 'i0.wp.com', 'repelishd.blog', 'cuevana3c.pro', 'doramasmp4.cyou', 'animeyt.cc', 'asialiveaction.com', 'doramasflix.io', 'onepace.net']) assert.ok(IMAGE_HOSTS.test(host), host);
+      // Sites move their picture servers (RePelisHD .hair → .ws, 13–15/12): same name as an owner's site.
+      const { imageHostAllowed, siteBrands } = await import('./holy/server.mjs');
+      const brands = siteBrands({ sources: () => [{ id: 'repelishd' }, { id: 'yt' }], connector: id => ({ site: id === 'repelishd' ? 'https://repelishd.blog/' : 'https://x.io/' }) });
+      assert.deepEqual([...brands], ['repelishd'], 'short names are not brands');
+      for (const host of ['img.repelishd.ws', 'img.repelishd.hair']) assert.ok(imageHostAllowed(host, brands), host);
+      for (const host of ['repelishd.evil.com', 'evil.example', 'x.io']) assert.equal(imageHostAllowed(host, brands), false, host);
+      // Cards ask for a copy near their size (a 1440×1080 One Pace still is 6 MB decoded in a 400 px card).
+      const { sizedImage } = await import('./holy/server.mjs');
+      assert.equal(sizedImage('https://image.tmdb.org/t/p/w1280/b.jpg', 400), 'https://image.tmdb.org/t/p/w500/b.jpg');
+      assert.equal(sizedImage('https://image.tmdb.org/t/p/original/b.jpg', 230), 'https://image.tmdb.org/t/p/w300/b.jpg');
+      assert.equal(sizedImage('https://image.tmdb.org/t/p/w185/b.jpg', 400), 'https://image.tmdb.org/t/p/w185/b.jpg', 'never larger');
+      assert.equal(sizedImage('https://image.tmdb.org/t/p/w1280/b.jpg', ''), 'https://image.tmdb.org/t/p/w1280/b.jpg', 'older screens: original');
+      assert.equal(sizedImage('https://onepace.net/_next/static/media/50-still.0sl08kmrghu1v.jpg', 400), 'https://onepace.net/_next/image?url=%2F_next%2Fstatic%2Fmedia%2F50-still.0sl08kmrghu1v.jpg&w=640&q=75');
+      for (const odd of ['https://cdn.jkdesa.com/a.jpg', 'https://onepace.net/_next/static/chunks/x.js', 'nada']) assert.equal(sizedImage(odd, 400), odd);
+      assert.equal(sizedImage('https://image.tmdb.org/t/p/w1280/b.jpg', 99999), 'https://image.tmdb.org/t/p/w1280/b.jpg');
       assert.equal((await fetch(base + '/holy/..%2F..%2Fetc%2Fpasswd')).status === 200, false);
       const health = await (await fetch(base + '/holy-api/health')).json();
       assert.deepEqual([health.ok, health.library.votes], [true, 1]);
