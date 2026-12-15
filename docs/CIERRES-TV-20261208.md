@@ -30,3 +30,12 @@
 - Si al apagar la TV la red tardara más de 20 s en caer, Holy se abriría una vez en la TV apagada. Los registros no muestran ese caso.
 - Salir de Holy con la X de apps recientes mientras el vídeo está visible se toma por un cierre accidental (una vez).
 - Probado en la TV (08/12 12:53, Holy 0.9.32, servicio de Windows): con One Pace Romance Dawn 01 en latino en el s 313, un cierre del sistema (`ares-launch --close`, la misma secuencia about:blank → target_closed) se registró como accidental; el servicio reabrió Holy a los 34 s y el capítulo siguió en el s ~310. Aún no se ha observado un cierre espontáneo de la TV con esta corrección.
+
+## 10/12: Mr. Robot no se retomó
+
+- 23:59:38 UTC, Cuevana, s 1578 de 3659: vídeo sano (readyState 4, 61 s de búfer, sin pausa). `flight.log`: se suelta un iframe y `target_closed`; Holy volvió a estar abierto 2.5 s después (no lo abrió el servicio). No se registró `resumed-after-close`: `recoverableClose` lo descartó.
+- Los registros no guardaban por qué. La explicación más probable, **sin confirmar**: la TV marca la página como oculta justo al cerrarla, y la regla rechazaba cualquier cierre con la última muestra oculta.
+- Cambio: el puente guarda el último momento con el vídeo visible y avanzando (`session.shown`). Un cierre con la página oculta cuenta como accidental si el vídeo estaba visible hace menos de 3 s (`HIDDEN_GRACE`). Si se pulsó Inicio antes, la página lleva más tiempo oculta y no se reabre.
+- `player-disconnected` ahora anota `resume` (`yes` o el motivo: hidden, paused, stale, credits…), `seenMs`, `seenPlaying`, `seenHidden` y `shownMs`. El próximo cierre dirá la causa exacta.
+- City Hunter 17 (05:46 UTC) se cerró a 20 s del final: no se retoma por diseño (créditos).
+- Pruebas: `test-holy-reopen` (11) y `npm test` correctos. Servicio de Windows reiniciado a las 00:07 UTC del 11/12, con la TV en el inicio de Holy. No se ha visto un cierre real con este cambio.

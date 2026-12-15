@@ -804,6 +804,43 @@
       "tests": [
         "scripts/test-holy-onepace.mjs"
       ]
+    },
+    {
+      "id": "holy-single-press-voice",
+      "scope": "controlled",
+      "sources": [],
+      "description": "Azul abre micrófono directamente, sin teclado; resultado busca y libera audio. Reintentos limitados requieren end de la solicitud anterior; cancelación/timeout/callbacks viejos no abren otra captura. Teclado solo sin API disponible.",
+      "evidence": [
+        "docs/VOZ-REPRODUCCION-20261214.md",
+        "docs/VOZ-AZUL-20261215.md"
+      ],
+      "tests": [
+        "scripts/test-holy-voice.mjs"
+      ]
+    },
+    {
+      "id": "blue-search-from-player",
+      "scope": "controlled",
+      "sources": [],
+      "description": "Azul desde reproductor usa dueño de puente vigente, guarda progreso y vuelve solo al inicio propio #search=voice; respaldo sin conexión y marcos, sin aceptar destino arbitrario.",
+      "evidence": ["docs/VOZ-AZUL-20261215.md"],
+      "tests": ["scripts/test-holy-fast-back.mjs", "scripts/test-holy-voice.mjs"]
+    },
+    {
+      "id": "home-reinstall-live-version",
+      "scope": "controlled",
+      "sources": [],
+      "description": "Versiones por manifiesto compilado y assets existentes; un build nuevo desplaza el caché antiguo sin reiniciar, HTML no-store y cierre durante adopción no inicia puente obsoleto.",
+      "evidence": ["docs/VOZ-AZUL-20261215.md"],
+      "tests": ["scripts/test-newer-holy.mjs", "scripts/test-holy-web.mjs", "scripts/test-lab-runtime.mjs"]
+    },
+    {
+      "id": "voice-full-phrase-before-search",
+      "scope": "controlled",
+      "sources": [],
+      "description": "Intermedios no buscan; varios segmentos finales se unen, una palabra nueva cancela el cierre temprano y la frase se envía tras pausa o end; azul conserva un solo paso. Sin dictado humano.",
+      "evidence": ["docs/VOZ-AZUL-20261215.md"],
+      "tests": ["scripts/test-holy-voice.mjs"]
     }
   ],
   "caveats": [

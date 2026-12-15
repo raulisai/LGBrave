@@ -176,6 +176,15 @@ await check('A bridge completing startup after shutdown cannot restore connected
  assert.ok(stops>=1);assert.ok(closes>=1);assert.notEqual(lab.state,'connected');assert.equal(lab.bridge,null);
 });
 
+await check('A home-version lookup finishing after shutdown cannot start a stale bridge',async()=>{
+ const creating=deferred();let starts=0,stops=0,closes=0;
+ const lab=new LabRuntime({log:()=>{},openTunnel:async()=>({endpoint:'fake',close(){}}),targets:async()=>[luma('late-home')],
+  connect:async()=>({target:luma('late-home'),close(){closes++;}}),makeBridge:()=>creating.promise});
+ const step=lab.step();await turn();await lab.close();
+ creating.resolve({async start(){starts++;},async stop(){stops++;}});await step;
+ assert.equal(starts,0);assert.equal(stops,1);assert.ok(closes>=1);assert.equal(lab.bridge,null);assert.notEqual(lab.state,'connected');
+});
+
 await check('SSH loss while a lease is being acquired rejects and retires the late lease',async()=>{
  const ssh=new EventEmitter(),acquired=deferred(),lost=deferred();let ends=0,releases=0,released=false;
  ssh.end=()=>{ends++;};

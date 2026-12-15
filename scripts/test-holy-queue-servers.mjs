@@ -58,7 +58,7 @@ try {
  const body=parse(source,{modern:true}).instance.content.body;
  const pick=name=>{const node=body.find(n=>n.id?.name===name||n.declarations?.some(d=>d.id.name===name));return source.slice(node.start,node.end);};
  const uiCode=[
-  'let navigationError="",langSheet=null,sheet=null,inSearch=false,inNav=false,opening=null,keyAt=0,section="inicio",focused=null,notice="",apiBase="http://localhost",calls=[],resets=0,failure=null;',
+  'let listening=false,navigationError="",langSheet=null,sheet=null,inSearch=false,inNav=false,opening=null,keyAt=0,section="inicio",focused=null,notice="",apiBase="http://localhost",calls=[],resets=0,failure=null;',
   'const leavePointer=()=>false; const whyFailed=e=>e.message; const resetTaste=()=>resets++;',
   'const getJSON=async(url,options)=>{calls.push({url,options});if(failure)throw Object.assign(Error(failure),{status:409});return {ok:true,queued:true};};const load=async()=>{notice="";};',
   pick('plainItem'),pick('toggleQueue'),pick('remote'),

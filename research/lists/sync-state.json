@@ -1,7 +1,7 @@
 {
-  "checkedAt": "2026-11-08T19:03:52.384Z",
-  "mirrorCommit": "71119c491ee1602b17a1b1c33c031e59ea2edd69",
-  "packagerCommit": "705bf285aa805b430349c16230ec657af5e9fc12",
+  "checkedAt": "2026-12-15T07:00:00.504Z",
+  "mirrorCommit": "339399a0fae31b7af78bc6fdba476519671066d3",
+  "packagerCommit": "f11dbda464f8afa0819e7db0e48b1416d63e313a",
   "uBlockCommit": "4dfbb048607ec4fd19c1c252fd255df6cc653720",
   "changed": true
 }

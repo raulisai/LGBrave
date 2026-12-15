@@ -14,6 +14,18 @@ export const SHOW = WATCH;
 const SLUG = /^[a-z0-9][a-z0-9-]{1,120}$/;
 const absolute = path => (/^\/[\w./-]+\.(?:jpe?g|png|webp)$/.test(path || '') ? SITE + path.slice(1) : '');
 const defined = value => (value === '$undefined' || value == null ? '' : value);
+// onepace.net sometimes refuses a burst of requests for a moment (403 at the end of a part,
+// 09/12): a refused or failed read is asked again after a short wait before giving up.
+export const RETRY_WAITS = [1500, 4000];
+const TRANSIENT = /respondió (403|408|425|429|5\d\d)\b|timeout|tardó|aborted|ECONNRESET|fetch failed/i;
+async function patient(load, url, options, waits = RETRY_WAITS) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await load(url, options); } catch (error) {
+      if (attempt >= waits.length || !TRANSIENT.test(error?.message || '')) throw error;
+      await new Promise(resolve => setTimeout(resolve, waits[attempt]));
+    }
+  }
+}
 
 // The page's data: concatenated `self.__next_f.push([1,"…"])` strings, one «id:JSON» row per line.
 export function flightRows(html) {
@@ -82,7 +94,7 @@ const GENRES = ['Acción', 'Aventura', 'Comedia', 'Animación'];
 let memo = { at: 0, arcs: null, pending: null };
 async function arcsFrom(load, fresh = false) {
   if (!fresh && memo.arcs && Date.now() - memo.at < 15 * 60000) return memo.arcs;
-  memo.pending ||= load(WATCH, { timeout: 20000 }).then(html => {
+  memo.pending ||= patient(load, WATCH, { timeout: 20000 }, onepace.retryWaits).then(html => {
     const arcs = parseArcs(html);
     if (!arcs.length) throw Error('One Pace cambió su página: no se encontraron arcos.');
     memo = { at: Date.now(), arcs, pending: null };
@@ -101,7 +113,7 @@ function showItem(arcs) {
 }
 
 export const onepace = {
-  id: 'onepace', name: 'One Pace', site: SITE, language: 'Subtitulado', noCopies: true, directFiles: true,
+  id: 'onepace', name: 'One Pace', site: SITE, language: 'Subtitulado', noCopies: true, directFiles: true, retryWaits: RETRY_WAITS,
   detailURL: () => SHOW,
   // The catalogue gets the show itself; its arcs and parts are its seasons.
   async home(load) { return [showItem(await arcsFrom(load, true))]; },
@@ -157,7 +169,7 @@ export const onepace = {
 async function fileTarget(slug, { lang, type }, load) {
   let failure = null;
   for (const res of [1080, 720]) {
-    const page = await load(`${SITE}go/${slug}?lang=${lang}&type=${type}&res=${res}`, { timeout: 12000 }).catch(error => { failure = error; return ''; });
+    const page = await patient(load, `${SITE}go/${slug}?lang=${lang}&type=${type}&res=${res}`, { timeout: 12000 }, onepace.retryWaits).catch(error => { failure = error; return ''; });
     const id = pixeldrainId(page);
     if (id) return { url: `https://pixeldrain.net/api/file/${id}`, referrer: SITE, alternatives: [] };
   }

@@ -1,0 +1,88 @@
+{
+  "version": "0.9.33",
+  "date": "2026-12-14",
+  "environment": "Windows assisting LG 192.168.1.98; user authorized playback/control/voice tests",
+  "installed": true,
+  "confirmedBy": "ares-install --listfull",
+  "gate": {
+    "ok": true,
+    "cases": 55,
+    "sources": 10,
+    "inputHash": "9160be737a09549da1aaeffe6bc536518c050f31fed3aafefb78fa0de2ee0bd5",
+    "outputHash": "9160be737a09549da1aaeffe6bc536518c050f31fed3aafefb78fa0de2ee0bd5",
+    "checks": [
+      {
+        "name": "sintaxis JS/MJS",
+        "ok": true
+      },
+      {
+        "name": "suite completa",
+        "ok": true
+      },
+      {
+        "name": "build Luma",
+        "ok": true
+      },
+      {
+        "name": "build Holy TV",
+        "ok": true
+      },
+      {
+        "name": "build Holy web",
+        "ok": true
+      }
+    ]
+  },
+  "physical": {
+    "onePace": {
+      "episode": 18,
+      "startedAt": 616,
+      "observedAt": 675.598,
+      "duration": 2278.059,
+      "ready": 4,
+      "paused": true,
+      "pauseButtons": [
+        "Seguir viendo",
+        "Anterior",
+        "Siguiente",
+        "Capítulos"
+      ],
+      "chapterButtonClicked": true,
+      "chapterListConfirmed": false
+    },
+    "back": {
+      "mrRobotMs": 2365,
+      "cityHunterMs": 2167,
+      "menuVisible": true
+    },
+    "mrRobot": {
+      "started": true,
+      "stalledAt": 1581.457,
+      "automaticRecoveryExhausted": true
+    },
+    "finalSession": {
+      "title": "City Hunter",
+      "episode": 17,
+      "observedAt": 2552.686,
+      "duration": 3847.139,
+      "paused": false,
+      "ready": 4
+    }
+  },
+  "voice": {
+    "implementation": "webOS native keyboard dictation; desktop SpeechRecognition retained; input/change submit; retry cancellation",
+    "compiledSvelteRegression": true,
+    "nativeKeyboardConfirmed": false,
+    "humanDictationConfirmed": false
+  },
+  "pending": [
+    "Confirm whether screen changes were user input or spontaneous; coordination question remains pending.",
+    "Physical chapter list and real language/server switches still unconfirmed.",
+    "Human dictation with LG keyboard/control microphone still unconfirmed."
+  ],
+  "limits": [
+    "No claim of all providers working; Mr. Robot stalled.",
+    "No audio/transcriptions/secrets recorded.",
+    "Did not overwrite pre-existing project changes."
+  ]
+}

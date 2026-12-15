@@ -1,0 +1,96 @@
+{
+  "date": "2026-12-14",
+  "scope": "Reinstallation after Developer Mode reset; physical LG 75UR8750PSA, Windows backend",
+  "tv": {
+    "host": "192.168.1.98",
+    "ports": [
+      {
+        "port": 9922,
+        "open": true
+      },
+      {
+        "port": 9991,
+        "open": true
+      },
+      {
+        "port": 3000,
+        "open": true
+      },
+      {
+        "port": 3001,
+        "open": true
+      }
+    ],
+    "sshAuthenticated": true
+  },
+  "apps": [
+    {
+      "id": "com.lgapp.lab",
+      "version": "0.9.2",
+      "file": "com.lgapp.lab_0.9.2_all.ipk",
+      "sha256": "32b94ac61a29f28d57ffce1dd4f63e1c7f8fbb3d8c3f20dea2fa75d25f54583d"
+    },
+    {
+      "id": "com.lgapp.holy",
+      "version": "0.9.32",
+      "file": "com.lgapp.holy_0.9.32_all.ipk",
+      "sha256": "d48825e460d75d21ac5033b2fa66c388d3f843204ff640b663a175d7e109793d"
+    }
+  ],
+  "installedVersionsConfirmedBy": "ares-install --listfull",
+  "validation": {
+    "ok": true,
+    "cases": 54,
+    "sources": 10,
+    "inputHash": "7491382967083c3c12da5747fecfebbeff7c3d03c2d75ba7fbeb29a1d21908d2",
+    "outputHash": "7491382967083c3c12da5747fecfebbeff7c3d03c2d75ba7fbeb29a1d21908d2",
+    "checks": [
+      {
+        "name": "sintaxis JS/MJS",
+        "ok": true
+      },
+      {
+        "name": "suite completa",
+        "ok": true
+      },
+      {
+        "name": "build Luma",
+        "ok": true
+      },
+      {
+        "name": "build Holy TV",
+        "ok": true
+      },
+      {
+        "name": "build Holy web",
+        "ok": true
+      }
+    ]
+  },
+  "physical": {
+    "luma": {
+      "opened": true,
+      "interfaceVisible": true,
+      "buttons": 22,
+      "searchEngine": "Google",
+      "bookmarksVisible": true
+    },
+    "holy": {
+      "opened": true,
+      "interfaceVisible": true,
+      "buttons": 10,
+      "computerConnected": true,
+      "version": "0.9.32"
+    },
+    "doctor": "healthy",
+    "returnPath": "HTTP 200 from TV to Windows",
+    "finalApp": "Holy; user using Search, left unchanged",
+    "serviceOutsideStore": true
+  },
+  "limits": [
+    "External-page test was not executed: the user switched to Holy before it started.",
+    "No playback, language/server switching or pause test was performed in this installation session.",
+    "Mac offline; physical test applies to Windows assisting the LG."
+  ],
+  "preserved": "Existing uncommitted code/doc changes and local profile data; no re-link, key replacement or runtime restart needed."
+}

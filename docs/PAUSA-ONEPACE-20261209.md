@@ -130,3 +130,24 @@ reconectó a las 07:53. No se navegó la TV.
 - **Pendiente con el control:** pausar One Pace y elegir «Capítulos», «Siguiente» e «Idioma»
   con las flechas y con el puntero.
 - La Mac sigue con el código anterior.
+
+## Revisión del 09/12 por la noche: menú que no salía y «Siguiente» fallido
+
+Fuente: `.local/logs/holy-playback.jsonl` y un registrador pasivo en la página de la TV (solo lectura).
+
+- **«Siguiente» fallido:** onepace.net respondió 403 al pedir la parte 22 (08:19 UTC) y la 23 (08:48 UTC);
+  la misma parte abrió bien minutos después. Es un rechazo pasajero. Arreglo: reintentos (1.5 s y 4 s)
+  ante 403/408/425/429/5xx/tiempo agotado en `onepace.mjs`, y la parte siguiente se resuelve 2 min antes
+  del final (`NEXT_PREPARE`, evento `next-prepared`) en el idioma que se está viendo.
+- **Menú de pausa que tardaba o no salía (07:53:54):** `showPauseCard` esperaba la búsqueda de
+  anterior/siguiente; con One Pace eso descarga la página de arcos (5 MB) y podía tardar o fallar.
+  Ahora espera como máximo 400 ms y agrega los botones cuando llegan.
+- **«Pausa → reanuda en 1 s»:** no son pausas del usuario. Ocurren al arrancar, mientras Holy lleva el
+  vídeo al segundo guardado (posición 2 → 235, 6 → 60). No hace falta arreglo.
+- **Imagen de «Siguiente»:** onepace.net niega sus imágenes con referer de pixeldrain (403); ahora pasan
+  por `/holy-api/img`.
+- **En la TV (03:53 UTC del 10/12, City Hunter en ok.ru):** el registrador vio el menú dibujado
+  (`holyCard=1`, `#holy-end` presente). Con One Pace no se ha vuelto a probar.
+
+Pruebas: `test-holy-pause-ui` (10), `test-holy-onepace` (9), `npm test` correctos. Estos arreglos no están
+activos: hace falta reiniciar el servicio de Windows cuando la TV no esté reproduciendo.

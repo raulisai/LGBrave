@@ -695,15 +695,16 @@ try {
 
   await check('Botón azul: busca con la voz (código 406) desde cualquier pantalla', async () => {
     const source = readFileSync(new URL('../src/Holy.svelte', import.meta.url), 'utf8');
-    assert.match(source, /code === 406\) \{ event\.preventDefault\(\); voiceRetry = 0; voiceSearch\(\)/);
+    assert.match(source, /code === 406\) \{ event\.preventDefault\(\); if \(!event\.repeat\) voiceSearch\(\)/);
     assert.match(source, /SpeechRecognition/);
-    // Voice never opens the on-screen keyboard first (it would hold the microphone), and a second press cancels.
+    // Blue opens one microphone request, without focusing the native keyboard.
     const voice = source.slice(source.indexOf('function voiceSearch'), source.indexOf('function leaveSearch'));
     assert.ok(voice.includes("section = 'buscar'") && !voice.includes("chooseSection('buscar')"));
-    assert.ok(voice.indexOf('focusSearch()') > voice.indexOf('if (!Speech)') && voice.split('focusSearch()').length === 2);
-    assert.match(voice, /if \(listening && !retrying\)/);
-    assert.match(voice, /El procesador de audio es inestable\. Vuelve a intentar\./);
-    assert.match(voice, /voiceRetry < 2/);
+    assert.ok(voice.includes('beginVoice(Speech, turn)'));
+    assert.ok(voice.includes('searchInput?.blur()'));
+    assert.match(voice, /if \(listening\)/);
+    assert.match(voice, /if \(recognizer !== heard\) return/);
+    assert.ok(voice.includes('voiceAttempts < 2') && voice.includes('heard.onend = () =>'), 'audio retries await prior end and stay bounded');
     // The key is handled before the search field takes the letters, so it also works while typing.
     assert.ok(source.indexOf('code === 406') < source.indexOf('While typing, letters'));
     // Magic Remote pointer: resting on a card lights it up without scrolling anything (scrolling

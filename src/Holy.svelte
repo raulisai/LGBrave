@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import NavigationFeedback from './NavigationFeedback.svelte';
+  import { voicePhrase } from './voice.js';
   import { SECTIONS, categoryRows, sectionRows, withLayout, episodeRows, kindLabel, languageTag, clock, remaining, matchTone, getJSON, whyFailed, reportFailure, bestResults, searchScore, unpackHome, latestRequest } from './holy.js';
 
   let apiBase = $state(/^https?:/.test(location.protocol) ? location.origin : '');
@@ -275,6 +276,7 @@
     data = { ...data, rows: data.rows.map(entry => entry.id === 'continue' ? { ...entry, items: entry.items.filter(other => other.key !== item.key) } : entry) };
   }
   function chooseSection(id) {
+    stopListening();
     section = id; rowIndex = 0; inNav = false; episodesView = null; category = null;
     if (id === 'buscar') focusSearch();
     if (id === 'gustos') loadTaste();
@@ -370,65 +372,106 @@
     // Focusing the field opens the TV's on-screen keyboard.
     tick().then(() => searchInput?.focus());
   }
-  // Blue key: straight to «Buscar» and voice, without the on-screen keyboard (it would take the
-  // microphone: «already processing another request»). The TV listens and searches what it hears;
-  // pressing blue again cancels. The keyboard only opens when OK is pressed on the search bar.
-  // Without speech recognition the field opens for the keyboard's own microphone.
+  // Blue keeps the original one-press microphone flow. Only one audio request
+  // can exist; after abort the service gets time to release it before reopening.
   let listening = $state(false);
+  let voiceText = $state('');
   let recognizer = null;
-  let voiceRetry = 0;
-  // Between a cut-off and its automatic retry the microphone stays on screen.
-  let voiceRetrying = $state(false);
   let voiceWatchdog;
+  let voiceFinishTimer;
+  let voiceStartTimer;
+  let voiceTurn = 0;
+  let voiceReadyAt = 0;
+  let voiceAttempts = 0;
   function stopListening() {
     clearTimeout(voiceWatchdog);
+    clearTimeout(voiceFinishTimer);
+    clearTimeout(voiceStartTimer);
+    voiceTurn++;
     const old = recognizer;
-    recognizer = null; listening = false;
+    recognizer = null; listening = false; voiceText = '';
     if (!old) return;
-    old.onresult = old.onerror = old.onend = null;
+    old.onresult = old.onerror = old.onend = old.onspeechstart = old.onspeechend = null;
+    voiceReadyAt = Date.now() + 700;
     try { old.abort(); } catch { /* Already over. */ }
   }
-  function voiceSearch(retrying = false) {
-    if (sheet || opening) return;
+  function voiceSearch() {
+    if (opening) { notice = 'Espera a que termine de abrir el vídeo para buscar otro título.'; return; }
+    sheet = null; langSheet = null;
     episodesView = null; category = null; section = 'buscar'; rowIndex = 0; inNav = false; inSearch = true;
-    searchInput?.blur();
-    // A second press cancels at once: this TV's recogniser may never say it ended, so it is not waited for.
-    if (listening && !retrying) { stopListening(); notice = ''; return; }
-    // Whatever was left from before is closed first, and the new request waits a moment (the service answers «busy» otherwise).
-    const leftover = recognizer;
-    if (leftover) { stopListening(); setTimeout(() => voiceSearch(true), 700); return; }
+    if (listening) { stopListening(); notice = ''; return; }
+    stopListening();
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Speech) { focusSearch(); notice = 'Di lo que buscas con el micrófono del teclado o el de tu control.'; return; }
+    // Opening the native keyboard at the same time competes for LG's audio.
+    const keyboardOpen = !!searchInput && document.activeElement === searchInput;
+    searchInput?.blur();
+    voiceAttempts = 0;
+    listening = true; notice = '';
+    const turn = voiceTurn;
+    const wait = Math.max(0, voiceReadyAt - Date.now(), keyboardOpen ? 700 : 0);
+    if (wait) voiceStartTimer = setTimeout(() => beginVoice(Speech, turn), wait);
+    else beginVoice(Speech, turn);
+  }
+  function beginVoice(Speech, turn) {
+    if (turn !== voiceTurn || !listening || section !== 'buscar') return;
     try {
       const heard = new Speech();
       recognizer = heard;
-      heard.lang = 'es-MX'; heard.interimResults = false; heard.maxAlternatives = 1;
-      let answered = false;
+      heard.lang = 'es-MX'; heard.interimResults = true; heard.continuous = true; heard.maxAlternatives = 1;
+      let finalText = '';
+      const started = Date.now();
+      const finish = () => {
+        if (recognizer !== heard || !finalText) return;
+        const text = finalText; stopListening(); query = text; notice = ''; search();
+      };
+      const settle = () => { if (recognizer !== heard) return; clearTimeout(voiceFinishTimer); if (finalText) voiceFinishTimer = setTimeout(finish, 1600); };
+      heard.onspeechstart = () => { if (recognizer === heard) clearTimeout(voiceFinishTimer); };
+      heard.onspeechend = settle;
       heard.onresult = event => {
-        const text = String(event.results?.[0]?.[0]?.transcript || '').trim();
-        if (!text) return;
-        answered = true; voiceRetry = 0; query = text; notice = ''; search();
+        if (recognizer !== heard) return;
+        voiceText = voicePhrase(event.results);
+        finalText = voicePhrase(event.results, true);
+        clearTimeout(voiceFinishTimer);
+        // Interim text stays visible, but cannot submit half a title. A final
+        // segment may be followed by more words: allow a short natural pause.
+        if (Array.from(event.results || []).every(result => result.isFinal !== false)) settle();
+        clearTimeout(voiceWatchdog);
+        voiceWatchdog = setTimeout(() => { if (recognizer === heard) { if (finalText) finish(); else { stopListening(); notice = 'No alcancé a entender la frase completa. Pulsa azul para repetirla.'; } } }, Math.max(1, Math.min(8000, 30000 - (Date.now() - started))));
       };
       heard.onerror = event => {
+        if (recognizer !== heard) return;
         const kind = String(event?.error || '');
-        // This TV's audio service often cuts a request off at once («aborted»): it is tried again by itself
-        // (the service needs a moment), and only after that the owner is told.
-        if (!answered && !['no-speech', 'not-allowed', 'service-not-allowed'].includes(kind) && voiceRetry < 2) {
-          voiceRetry++; answered = true; recognizer = null; listening = false; voiceRetrying = true; clearTimeout(voiceWatchdog);
-          setTimeout(() => { voiceRetrying = false; if (!listening && section === 'buscar') voiceSearch(true); }, 1800);
+        clearTimeout(voiceFinishTimer);
+        reportFailure(apiBase, 'voice-recognition', new Error(kind + ': ' + String(event?.message || '').slice(0, 240)));
+        // LG can abort while its audio service is releasing a previous session.
+        // Retry only after this exact request confirms end; never discard a live
+        // recognizer and start another one on a timer alone.
+        if (['aborted', 'audio-capture'].includes(kind) && voiceAttempts < 2) {
+          voiceAttempts++;
+          clearTimeout(voiceWatchdog);
+          heard.onresult = heard.onerror = null;
+          heard.onend = () => {
+            if (recognizer !== heard || turn !== voiceTurn) return;
+            recognizer = null; clearTimeout(voiceWatchdog);
+            voiceStartTimer = setTimeout(() => beginVoice(Speech, turn), 1800);
+          };
+          voiceWatchdog = setTimeout(() => { if (recognizer === heard) { stopListening(); notice = 'El micrófono no se liberó. Pulsa azul para volver a intentar.'; } }, 2500);
+          try { heard.abort(); } catch { stopListening(); notice = 'No se pudo liberar el micrófono. Pulsa azul para volver a intentar.'; }
           return;
         }
-        recognizer = null; listening = false; clearTimeout(voiceWatchdog);
-        notice = kind === 'no-speech' ? 'No te escuché. Pulsa el botón azul para intentarlo otra vez.' : 'El procesador de audio es inestable. Vuelve a intentar.';
+        stopListening();
+        notice = kind === 'no-speech' ? 'No te escuché. Pulsa el botón azul para intentarlo otra vez.' : kind === 'not-allowed' || kind === 'service-not-allowed' ? 'La TV no permitió usar el micrófono. Revisa el permiso de voz de Holy.' : 'El micrófono no pudo iniciar. Se cerró la solicitud; pulsa azul para intentarlo otra vez.';
       };
-      heard.onend = () => { if (recognizer === heard) { recognizer = null; listening = false; clearTimeout(voiceWatchdog); } };
+      heard.onend = () => { if (recognizer === heard) { if (finalText) finish(); else { stopListening(); notice = 'No alcancé a entender la frase completa. Pulsa azul para repetirla.'; } } };
       listening = true; notice = '';
-      heard.start();
       // If the service never ends the request, give up after a while so the next press starts clean.
       voiceWatchdog = setTimeout(() => { if (recognizer === heard) { stopListening(); notice = 'El procesador de audio es inestable. Vuelve a intentar.'; } }, 12000);
-    } catch { listening = false; recognizer = null; notice = 'El procesador de audio es inestable. Vuelve a intentar.'; }
+      heard.start();
+    } catch (error) { stopListening(); reportFailure(apiBase, 'voice-start', error); notice = 'El micrófono no pudo iniciar. Se cerró la solicitud; pulsa azul para intentarlo otra vez.'; }
   }
   function leaveSearch(direction) {
+    stopListening();
     inSearch = false; searchInput?.blur();
     if (direction === 'up') { inNav = true; navIndex = SECTIONS.findIndex(entry => entry.id === 'buscar'); }
   }
@@ -472,7 +515,8 @@
       })
       .catch(() => {});
   }
-  function typed() {
+  function typed(event) {
+    if (typeof event?.currentTarget?.value === 'string') query = event.currentTarget.value;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(search, 700);
   }
@@ -504,6 +548,11 @@
   }
   // Coming back from an episode, the address carries its series (#episodes=…): open its list.
   function episodesFromAddress() {
+    if (location.hash === '#search=voice') {
+      history.replaceState(null, '', location.pathname + location.search);
+      voiceSearch();
+      return;
+    }
     if (!location.hash.startsWith('#episodes=')) return;
     let show = null;
     try { show = JSON.parse(decodeURIComponent(location.hash.slice('#episodes='.length))); } catch { /* Not ours. */ }
@@ -559,8 +608,9 @@
   const inQueue = item => (data.rows.find(row => row.id === 'queue')?.items || []).some(entry => (entry.show || entry.url) === (item.show || item.url));
   function remote(event) {
     const code = event.keyCode;
+    if (code === 406) { event.preventDefault(); if (!event.repeat) voiceSearch(); return; }
+    if (listening) { event.preventDefault(); if (code === 461 || code === 27) stopListening(); return; }
     if (navigationError) return;
-    if (code === 406) { event.preventDefault(); voiceRetry = 0; voiceSearch(); return; }
     const direction = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[code];
     keyAt = Date.now();
     // First arrow after using the pointer only brings the focus back (on that card).
@@ -717,9 +767,10 @@
     window.__lumaReady = true;
     return () => { cancelAnimationFrame(cacheFrame);clearTimeout(cacheRead);window.removeEventListener('error',clientError);window.removeEventListener('unhandledrejection',clientError);window.removeEventListener('lg-lab-status', update); clearInterval(heartbeat); clearInterval(macTimer); document.removeEventListener('cursorStateChange', cursor); window.removeEventListener('hashchange', episodesFromAddress); clearTimeout(previewTimer); clearTimeout(openingTimer); clearTimeout(cacheTimer); clearTimeout(prepareTimer); clearTimeout(searchTimer); };
   });
+  onMount(() => () => stopListening());
 </script>
 
-<svelte:window onkeydown={remote} onmousemove={moved} />
+<svelte:window onkeydown={remote} onmousemove={moved} onpagehide={stopListening} />
 
 <div class="app">
   <div class="backdrop" aria-hidden="true">
@@ -744,7 +795,7 @@
   {#if section === 'buscar' && !episodesView}
     <form class="searchbar" class:focus={inSearch} onsubmit={event => { event.preventDefault(); search(); }}>
       <Icon name="search" size={34} stroke={2.4} />
-      <input bind:this={searchInput} bind:value={query} oninput={typed} onfocus={() => { inSearch = true; inNav = false; }} placeholder={listening ? 'Escuchando… di lo que buscas' : 'Película, anime o dorama…'} autocomplete="off" spellcheck="false" aria-label="Buscar en todos los sitios" />
+      <input bind:this={searchInput} bind:value={query} oninput={typed} onchange={typed} onfocus={() => { inSearch = true; inNav = false; }} placeholder={listening ? 'Escuchando… di lo que buscas' : 'Película, anime o dorama…'} autocomplete="off" spellcheck="false" aria-label="Buscar en todos los sitios" />
     </form>
     {#if searchStatus.length}
       <p class="sources-status">
@@ -809,7 +860,7 @@
             {/if}
             {#if !preview.chip && !preview.discover && !inNav}<span class="key green-key"></span>{preview.vote === 2 ? 'Te encanta' : preview.vote === 1 ? 'Te gusta' : preview.vote === -1 ? 'No es para ti' : 'Calificar'}{/if}
             {#if !preview.chip && !preview.discover && !inNav}<button class="queue-action" onclick={() => toggleQueue(preview)}><span class="key yellow-key"></span>{inQueue(preview) ? 'Quitar de Mi cola' : 'Agregar a Mi cola'}</button>{/if}
-            <span class="key blue-key"></span>Buscar con la voz
+            <button type="button" class="voice-action" aria-label="Buscar con la voz" onclick={() => voiceSearch()}><span class="key blue-key"></span>Buscar con la voz</button>
           </p>
           {#if preview.matchReason && preview.match != null}<p class="match-reason">{preview.matchReason}</p>{/if}
         </div>
@@ -915,11 +966,11 @@
   </div>
 {/if}
 
-{#if listening || voiceRetrying}
+{#if listening}
   <div class="listening" role="status" aria-live="assertive">
     <div class="mic"><span class="wave"></span><span class="wave late"></span><span class="mic-icon"><Icon name="mic" size={84} stroke={2} /></span></div>
     <h2>Escuchando…</h2>
-    <p>Di el nombre de lo que buscas</p>
+    <p>{voiceText || 'Di el nombre de lo que buscas'}</p>
     <p class="listening-key"><span class="key blue-key"></span>Pulsa otra vez para cancelar</p>
   </div>
 {/if}
@@ -1110,6 +1161,8 @@
   .taste-keys .key{min-width:44px;height:30px;font-size:15px}
   .taste-keys .red-key,.taste-keys .yellow-key{min-width:28px;width:28px;margin-left:12px}
   .yellow-key{border-radius:50%;background:#f5c518}
+  .voice-action{display:inline-flex;align-items:center;gap:8px;padding:4px 0;color:inherit;font:inherit;cursor:pointer}
+  .voice-action:focus-visible{outline:2px solid #fff;outline-offset:4px;border-radius:4px}
   .blue-key{min-width:34px;width:34px;border-radius:50%;background:#1f78e3;margin-left:18px}
   .green-key{min-width:34px;width:34px;border-radius:50%;background:#2e9e4f;margin-left:18px}
   .taste-keys .green-key{min-width:28px;width:28px;margin-left:12px}

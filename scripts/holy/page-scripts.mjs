@@ -94,6 +94,10 @@ export function holyRemote(homes = [], home = '', world = '', matches=homeAddres
     const [owner, at] = String(document.documentElement?.dataset.holyBridge || '').split('|');
     if (Date.now() - Number(at || 0) < 6000 && owner !== world) return;
     if (window.top === window && event.data?.holyReturning === home) { showReturning(); return; }
+    if (window.top === window && event.data?.holySearch === home && !window.__holyLeaving) {
+      const target = new URL(home); target.hash = 'search=voice';
+      window.__holyLeaving = true; location.href = target.href; return;
+    }
     if (window.top !== window || event.data?.holyHome !== home || window.__holyLeaving) return;
     window.__holyLeaving = true;
     location.href = home;
@@ -103,6 +107,20 @@ export function holyRemote(homes = [], home = '', world = '', matches=homeAddres
     // While Holy's end card is up, OK and the arrows belong to it (not to the player). The pause
     // panel («menu») only takes ↑ until the owner enters it.
     const flag = root?.dataset.holyCard;
+    if (event.keyCode === 406 && home) {
+      const [owner, at] = String(root?.dataset.holyBridge || '').split('|');
+      const live = Date.now() - Number(at || 0) < 6000;
+      if (live && owner !== world) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.repeat) return;
+      if (live && typeof window.__lgLabCommand === 'function') {
+        try { window.__lgLabCommand(JSON.stringify({action:'voice-search'})); return; } catch { /* Use own home below. */ }
+      }
+      const target = new URL(home); target.hash = 'search=voice';
+      try { window.top.location.href = target.href; }
+      catch { try { window.top.postMessage({holySearch:home}, '*'); } catch { location.href = target.href; } }
+      return;
+    }
     const card = (flag === '1' && [13, 37, 38, 39, 40].includes(event.keyCode)) || (flag === 'menu' && event.keyCode === 38);
     if (event.keyCode !== 461 && event.keyCode !== 27 && !card) return;
     const [owner, at] = String(root?.dataset.holyBridge || '').split('|');

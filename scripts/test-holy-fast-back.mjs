@@ -71,6 +71,20 @@ await check('Explicit chapter list is still available and does not await player 
   const destination=calls.find(call=>call.method==='Page.navigate').params.url;
   assert.ok(destination.startsWith(home+'#episodes='));assert.equal(JSON.parse(decodeURIComponent(destination.split('=')[1])).at,item.url);
 });
+await check('Blue from playback saves progress and returns to the owned voice-search route',async()=>{
+  const {bridge,calls,saved}=bridgeFixture();await bridge.command({action:'voice-search',value:'https://evil.example/'});
+  assert.equal(calls.find(c=>c.method==='Page.navigate').params.url,home+'#search=voice');
+  assert.equal(bridge.session,null);assert.equal(saved[0][2],321);
+});
+await check('Blue works in the player and iframe without granting arbitrary commands',async()=>{
+  const p=page();assert.equal(p.press(406).prevented,true);assert.deepEqual(p.sent,[{action:'voice-search'}]);
+  const stale=page();stale.root.dataset.holyBridge='other|'+Date.now();stale.press(406);assert.equal(stale.sent.length,0);
+  const offline=page({live:false});offline.press(406);assert.deepEqual(offline.assigned,[home+'#search=voice']);
+  const child=page({live:false,child:true});child.press(406);assert.equal(child.messages[0].holySearch,home);
+  const {bridge,calls}=bridgeFixture();bridge.uiContexts=new Set();
+  await bridge.event({method:'Runtime.bindingCalled',params:{name:'__lgLabCommand',executionContextId:11,payload:JSON.stringify({action:'voice-search',value:'https://evil.example/'})}});
+  assert.equal(calls.find(c=>c.method==='Page.navigate').params.url,home+'#search=voice');
+});
 await check('Home ignores Back without reviving a prior player',async()=>{
   const {bridge,calls}=bridgeFixture();bridge.session=null;bridge.frames.set('main',home);await bridge.command({action:'back'});assert.equal(calls.length,0);
 });

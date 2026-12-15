@@ -28,6 +28,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run playback:check
+      - name: Compiled Holy voice and blue-button UI
+        run: node scripts/test-holy-voice-browser.mjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:

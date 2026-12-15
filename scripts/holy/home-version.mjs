@@ -2,7 +2,7 @@
 // older computer (Windows 0.9.29 while the Mac installed 0.9.31) used to put the TV back on its
 // older screen and hide newer features («Mi cola»). The newest copy wins: this computer's own
 // build, or the one installed on the TV, copied read-only over SFTP. No install, no TV writes.
-import {existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 
@@ -10,6 +10,29 @@ export const TV_HOLY_DIR = '/media/developer/apps/usr/palm/applications/com.lgap
 export const HOME_LIMITS = {files: 200, bytes: 8 * 1024 * 1024, depth: 4};
 const VERSION = /^\d{1,4}(\.\d{1,5}){1,3}$/;
 const NAME = /^[\w.@-]{1,120}$/;
+
+// Report the built interface, never a package.json edited before compilation.
+export function builtHomeVersion(root) {
+  try {
+    const info=JSON.parse(readFileSync(join(root,'appinfo.json'),'utf8'));
+    if(info.id!=='com.lgapp.holy'||!VERSION.test(String(info.version||'')))return '';
+    const html=readFileSync(join(root,'index.html'),'utf8');
+    for(const [,asset] of html.matchAll(/(?:src|href)=["'](?:\.\/|\/holy\/)?(assets\/[\w.-]+)["']/g))if(!existsSync(join(root,asset)))return '';
+    return String(info.version);
+  }catch{return '';}
+}
+
+// Re-evaluate on every root/status read: builds and IPK reinstalls can happen
+// while the background process stays alive for days.
+export function createHomeSelection({localRoot,cacheDir}) {
+  let tv='';
+  const selection=()=>{
+    const local=builtHomeVersion(localRoot);
+    const cached=cacheDir?cachedTVHome(cacheDir,local):null;
+    return {root:cached?.root||localRoot,info:{local,tv,served:cached?.version||local,adopted:!!cached}};
+  };
+  return {root:()=>selection().root,info:()=>selection().info,observeTV(version){if(VERSION.test(String(version||'')))tv=String(version);}};
+}
 
 export function compareVersions(a, b) {
   const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
@@ -24,7 +47,7 @@ export const isNewer = (candidate, current) => VERSION.test(String(candidate || 
 // The newest copy already taken from the TV, when it beats this computer's build.
 export function cachedTVHome(dir, local) {
   if (!existsSync(dir)) return null;
-  const best = readdirSync(dir).filter(name => VERSION.test(name) && existsSync(join(dir, name, 'index.html')))
+  const best = readdirSync(dir).filter(name => VERSION.test(name) && builtHomeVersion(join(dir,name))===name)
     .sort(compareVersions).at(-1);
   return best && isNewer(best, local) ? {version: best, root: join(dir, best)} : null;
 }

@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-15",
+  "version": "0.9.36",
+  "scope": "Windows y LG física. Dictado completo confirmado por usuario. Teléfono físico y Mac offline no probados.",
+  "gate": {
+    "ok": true,
+    "matrix": {
+      "cases": 58,
+      "sources": 10,
+      "scopes": {
+        "controlled": 44,
+        "tv-user-confirmed": 1,
+        "tv-metrics": 11,
+        "desktop-http": 1,
+        "navigation-only": 1
+      }
+    },
+    "codeHash": "3a1a1582714d0a8c2afb0b08351a656477a2048044e11908d7b7f26db3535621",
+    "checks": [
+      {
+        "name": "sintaxis JS/MJS",
+        "ok": true
+      },
+      {
+        "name": "suite completa",
+        "ok": true
+      },
+      {
+        "name": "build Luma",
+        "ok": true
+      },
+      {
+        "name": "build Holy TV",
+        "ok": true
+      },
+      {
+        "name": "build Holy web",
+        "ok": true
+      }
+    ]
+  },
+  "compiledBrowserUI": {
+    "passed": true,
+    "command": "node scripts/test-holy-voice-browser.mjs",
+    "scope": "Chrome aislado; SpeechRecognition simulado, teclado móvil emulado sobre HTTP."
+  },
+  "installed": {
+    "asset": "index-DrenvXLt.js",
+    "packageAssetSha256": "4e4f3f8a12abab51f04e63b579bd1d9d13ce0e1e9192314a7c9750967ae98df7",
+    "buildAssetSha256": "f0bfdbb7a2e75fe98fd0dceb1aff27bd31602063eb45f10e6617ec535b430a72",
+    "installedMatchesPackage": true,
+    "httpMatchesBuild": true,
+    "sdkMinifiesPackage": true
+  },
+  "blue": {
+    "shown": true,
+    "focus": "BODY",
+    "label": "Escuchando…",
+    "canceledAfterControlledTest": true
+  },
+  "humanConfirmation": {
+    "received": true,
+    "statement": "Sí, reconoce la frase completa y busca",
+    "audioOrTranscriptRecorded": false
+  },
+  "connection": {
+    "state": "connected",
+    "windows": "192.168.1.65",
+    "tv": "192.168.1.98",
+    "home": {
+      "local": "0.9.36",
+      "tv": "0.9.36",
+      "served": "0.9.36",
+      "adopted": false
+    },
+    "mac": "offline"
+  },
+  "limits": [
+    "No representa todos los acentos, títulos ni condiciones acústicas.",
+    "No se repitieron reproducciones ni cambios de idioma/servidor durante esta corrección de voz.",
+    "Mac requiere actualizar código/compilar/reiniciar para recibir también las correcciones del puente."
+  ]
+}

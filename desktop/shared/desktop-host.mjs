@@ -29,7 +29,7 @@ import {openInspectorTunnel} from '../../scripts/inspector-tunnel.mjs';
 import {busyPorts, describeBusy} from './port-check.mjs';
 import {createReturnPathCheck} from './return-path.mjs';
 import {PORT} from '../../scripts/holy/config.mjs';
-import {cachedTVHome,pullTVHome,describeHome} from '../../scripts/holy/home-version.mjs';
+import {createHomeSelection,pullTVHome,describeHome} from '../../scripts/holy/home-version.mjs';
 import {readFileSync as readText} from 'node:fs';
 
 process.chdir(ROOT);
@@ -62,19 +62,16 @@ let activeStore;
 // The TV returns to this computer's Holy screen after each video: serve the newest one, this
 // build or the TV's installed copy (a Mac with a newer Holy installed it), never an older one.
 const HOME_CACHE=join(ROOT,'.local','tv-holy');
-const localVersion=(()=>{try{return JSON.parse(readText(join(ROOT,'package.json'),'utf8')).version||'';}catch{return '';}})();
-let tvHome=process.env.LUMA_OFFLINE_TEST==='1'?null:cachedTVHome(HOME_CACHE,localVersion);
-let homeInfo={local:localVersion,tv:tvHome?.version||'',served:tvHome?.version||localVersion,adopted:!!tvHome};
-const homeRoot=()=>tvHome?.root||'dist-holy';
+const homes=createHomeSelection({localRoot:join(ROOT,'dist-holy'),cacheDir:process.env.LUMA_OFFLINE_TEST==='1'?'':HOME_CACHE});
+const homeRoot=homes.root;
 async function adoptTVHome(){
   const session=await connectSession(config().device);
   try{
     const sftp=await new Promise((resolve,reject)=>session.ssh.sftp((error,client)=>error?reject(error):resolve(client)));
-    const result=await pullTVHome({sftp,dir:HOME_CACHE,local:localVersion});
+    const result=await pullTVHome({sftp,dir:HOME_CACHE,local:homes.info().local});
     if(!result.tv)return;
-    const next=result.adopted?{version:result.tv,root:result.root}:null;
-    if((next?.version||'')!==(tvHome?.version||'')||!homeInfo.tv)diagnostics.event('holy','home-version',{source:next?'tv':'local',version:next?.version||localVersion,tv:result.tv,local:localVersion},next?'warn':'info');
-    tvHome=next;homeInfo={local:localVersion,tv:result.tv,served:next?.version||localVersion,adopted:!!next};
+    const previous=homes.info();homes.observeTV(result.tv);const next=homes.info();
+    if(previous.tv!==next.tv||previous.served!==next.served)diagnostics.event('holy','home-version',{source:next.adopted?'tv':'local',version:next.served,tv:next.tv,local:next.local},next.adopted?'warn':'info');
   }finally{try{session.ssh.end();}catch{/* Already closed. */}}
 }
 const catalog =new Catalog({log:console.log,diagnostics,sites:new SiteRegistry()});
@@ -91,15 +88,18 @@ const runtime = new LabRuntime({
       await profiles.connect(tunnel.profile);
       tunnel.closed.then(()=>{if(activeStore===tunnel.profile){activeStore=null;profiles.disconnect();}});
     }
-    // Before the bridge attaches, so the first return already lands on the newest screen.
-    let homeTimer;
-    await Promise.race([adoptTVHome(),new Promise(resolve=>{homeTimer=setTimeout(resolve,8000);})])
-      .catch(error=>diagnostics.event('holy','home-version-error',{error},'warn')).finally(()=>clearTimeout(homeTimer));
     return tunnel;
   },
   selectTarget: targets => findLumaTarget(targets, 'com.lgapp.holy') || findLumaTarget(targets),
-  makeBridge: (cdp, options) => options.target.description === 'com.lgapp.holy' || options.target.url?.includes('/com.lgapp.holy/')
-    ? new HolyBridge(cdp, {...options, catalog, library,preferences,diagnostics,hostName:localName()}) : new BrowserBridge(cdp, {...options,preferences,diagnostics,home:lumaOrigin()+'/luma-home/'})
+  makeBridge: async (cdp, options) => {
+    if(options.target.description === 'com.lgapp.holy' || options.target.url?.includes('/com.lgapp.holy/')){
+      let timer;
+      await Promise.race([adoptTVHome(),new Promise(resolve=>{timer=setTimeout(resolve,8000);})])
+        .catch(error=>diagnostics.event('holy','home-version-error',{error},'warn')).finally(()=>clearTimeout(timer));
+      return new HolyBridge(cdp, {...options, catalog, library,preferences,diagnostics,hostName:localName()});
+    }
+    return new BrowserBridge(cdp, {...options,preferences,diagnostics,home:lumaOrigin()+'/luma-home/'});
+  }
 });
 const startedAddress = lanAddress();
 // The router can give the TV another IP; find it again (only the TV that takes this computer's key).
@@ -143,7 +143,7 @@ const report = () => {
   const status = {state,context:userDataContext(), app:runtime.cdp?.target.description || '', host:lanAddress(), tv:tvAddress(),
     error:runtime.lastError || '', holder:runtime.holder || '', paused:Math.max(0, Math.round((runtime.pausedUntil - Date.now()) / 1000)),
     profile:profiles.status(),peerSync:peerSync?.status()||null, updated:Date.now(), pid:process.pid, appPackage};
-  status.home=homeInfo;const homeNotice=describeHome(homeInfo);if(homeNotice)status.homeNotice=homeNotice;
+  status.home=homes.info();const homeNotice=describeHome(status.home);if(homeNotice)status.homeNotice=homeNotice;
   const way=returnPath.status();
   if(runtime.tunnel&&['connected','waiting'].includes(state)){status.returnPath=way;if(way.ok===false&&way.hint)status.checks=[way.hint];}
   const code=runtime.lastCause||'';

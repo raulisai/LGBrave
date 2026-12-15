@@ -143,4 +143,33 @@ await check('Una web agregada en «Webs de Holy» deja de estar «por integrar»
   assert.throws(() => sites.add('https://www.onepace.net/'), /ya está integrado/);
 });
 
+await check('Un 403 pasajero de onepace.net se vuelve a pedir; un 404 no (09/12, «Siguiente» falló con 403)', async () => {
+  const waits = onepace.retryWaits;
+  onepace.retryWaits = [1, 1];
+  try {
+    const base = fakeFetch(), seen = [];
+    let refusals = 2;
+    const flaky = async (url, options) => {
+      seen.push(url);
+      if (/\/go\/romance-dawn-02\?/.test(url) && refusals-- > 0) throw Error('onepace.net respondió 403');
+      return base(url, options);
+    };
+    const catalog = catalogWith(flaky);
+    const target = await catalog.resolve({ source: 'onepace', kind: 'anime', title: 'One Pace', show: SHOW, url: partURL('romance-dawn-02'), episode: 2 });
+    assert.equal(target.url, 'https://pixeldrain.net/api/file/abcDEF12');
+    assert.equal(seen.filter(url => url.includes('romance-dawn-02?lang=es-419&type=sub&res=1080')).length, 3, 'two refusals, then the answer');
+    // The 5 MB page itself is asked again too.
+    forgetOnePace();
+    let pageRefusals = 1;
+    const pageFlaky = async (url, options) => { if (url === 'https://onepace.net/es-419/watch' && pageRefusals-- > 0) throw Error('onepace.net respondió 429'); return base(url, options); };
+    assert.equal((await catalogWith(pageFlaky).episodes('onepace', SHOW)).length > 0, true);
+    // A refusal that lasts gives up after the waits; a missing page at once.
+    forgetOnePace();
+    let calls = 0;
+    const gone = async url => { calls++; throw Error(new URL(url).hostname + ' respondió 404'); };
+    await assert.rejects(onepace.versions({ url: partURL('romance-dawn-01') }, gone), /404/);
+    assert.equal(calls, 1, 'a 404 is not retried');
+  } finally { onepace.retryWaits = waits; }
+});
+
 console.log(`One Pace: ${passed} pruebas correctas.`);

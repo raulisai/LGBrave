@@ -1,14 +1,8 @@
 [
   {
-    "time": "2026-10-26T09:05:12.442Z",
+    "time": "2026-11-12T02:52:17.593Z",
     "port": 43187,
-    "path": "/luma-home/",
-    "run": null
-  },
-  {
-    "time": "2026-10-26T09:05:12.472Z",
-    "port": 43187,
-    "path": "/luma-home/assets/index-vXgBWyAT.js",
+    "path": "/holy-api/health",
     "run": null
   }
 ]

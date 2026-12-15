@@ -2,13 +2,17 @@
 // once and continued, never after the owner left, switched apps, paused or switched the TV off.
 import assert from 'node:assert/strict';
 import {LabRuntime, LAUNCH_HOLY, REOPEN} from './lab-runtime.mjs';
-import {HolyBridge, recoverableClose, SEEN_FRESH} from './holy/holy-bridge.mjs';
+import {HolyBridge, recoverableClose, closeVerdict, SEEN_FRESH, HIDDEN_GRACE} from './holy/holy-bridge.mjs';
 import {autoplaySource} from './holy/page-scripts.mjs';
 
 let passed = 0;
 const check = async (name, fn) => { try { await fn(); passed++; } catch (error) { console.error('FAIL ' + name); throw error; } };
 const item = {title:'Dragon Ball Super', url:'https://jkanime.net/dragon-ball-super/9/', source:'jkanime', kind:'anime', show:'https://jkanime.net/dragon-ball-super/'};
-const playingSession = (now, extra = {}) => ({phase:'playing', item, choice:{version:'sub', kind:'sub'}, seen:{at:now - 1000, playing:true, hidden:false, t:791, d:1397}, ...extra});
+const playingSession = (now, extra = {}) => {
+  const session = {phase:'playing', item, choice:{version:'sub', kind:'sub'}, seen:{at:now - 1000, playing:true, hidden:false, t:791, d:1397}, ...extra};
+  if (!('shown' in extra) && session.seen?.playing && !session.seen.hidden) session.shown = session.seen;
+  return session;
+};
 
 await check('Only a close of a visible, advancing video away from its end can be undone', () => {
   const now = 1_000_000;
@@ -18,6 +22,11 @@ await check('Only a close of a visible, advancing video away from its end can be
   assert.equal(recoverableClose(playingSession(now, {phase:'opening'}), 'target_closed', {now}), false);
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 1000, playing:false, hidden:false, t:791, d:1397}}), 'target_closed', {now}), false, 'paused');
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 1000, playing:true, hidden:true, t:791, d:1397}}), 'target_closed', {now}), false, 'behind another app');
+  assert.equal(closeVerdict(playingSession(now, {seen:{at:now - 1000, playing:false, hidden:true, t:791, d:1397}, shown:{at:now - 60000, playing:true, hidden:false, t:740, d:1397}}), 'target_closed', {now}), 'hidden', 'Home pressed a minute ago');
+  // Mr. Robot 10/12: the TV hides the page as it closes it; the video was on screen a moment before.
+  assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 500, playing:false, hidden:true, t:792, d:1397}, shown:{at:now - 1500, playing:true, hidden:false, t:791, d:1397}}), 'target_closed', {now}), true, 'hidden while closing');
+  assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 500, playing:true, hidden:true, t:792, d:1397}, shown:{at:now - HIDDEN_GRACE - 1, playing:true, hidden:false, t:788, d:1397}}), 'target_closed', {now}), false, 'hidden too long');
+  assert.equal(closeVerdict(playingSession(now, {seen:null, shown:null}), 'target_closed', {now}), 'unseen');
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - SEEN_FRESH - 1, playing:true, hidden:false, t:791, d:1397}}), 'target_closed', {now}), false, 'stale');
   assert.equal(recoverableClose(playingSession(now, {seen:{at:now - 1000, playing:true, hidden:false, t:1370, d:1397}}), 'target_closed', {now}), false, 'credits');
   assert.equal(recoverableClose(playingSession(now, {item:{...item, url:'http://x/'}}), 'target_closed', {now}), false);

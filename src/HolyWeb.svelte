@@ -102,7 +102,10 @@
     tick().then(() => searchInputEl?.focus());
   }
   function closeSearch() { searchOpen = false; stopListening(); }
-  function typed() { clearTimeout(searchTimer); searchTimer = setTimeout(search, 700); }
+  function typed(event) {
+    if (typeof event?.currentTarget?.value === 'string') query = event.currentTarget.value;
+    clearTimeout(searchTimer); searchTimer = setTimeout(search, 700);
+  }
   function search() {
     clearTimeout(searchTimer);
     const words = query.trim();
@@ -136,10 +139,12 @@
         bestEpisodes = { show: top.url, row: { ...row, id: 's-best-episodes', title: `${top.title} · ${seasonOne.title}` } };
       }).catch(() => {});
   }
-  // Voice search: plain, no retry dance (that one is a quirk of this TV's own audio service).
+  // A single audio request; unsupported devices use their keyboard's dictation.
   let listening = $state(false);
   let recognizer = null;
+  let voiceWatchdog;
   function stopListening() {
+    clearTimeout(voiceWatchdog);
     const old = recognizer;
     recognizer = null; listening = false;
     if (!old) return;
@@ -149,16 +154,24 @@
   function voiceSearch() {
     if (listening) { stopListening(); return; }
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Speech) { notice = 'Este navegador no ofrece búsqueda por voz; escribe lo que buscas.'; return; }
+    // LAN HTTP/WebViews commonly expose the constructor but cannot record audio.
+    // The phone keyboard can dictate into the same field without that permission.
+    if (!window.isSecureContext || !Speech) {
+      stopListening(); searchInputEl?.focus();
+      notice = 'Usa el micrófono del teclado del teléfono para dictar el título.';
+      return;
+    }
     try {
       const heard = new Speech();
       recognizer = heard;
       heard.lang = 'es-MX'; heard.interimResults = false; heard.maxAlternatives = 1;
-      heard.onresult = event => { const text = String(event.results?.[0]?.[0]?.transcript || '').trim(); if (text) { query = text; notice = ''; search(); } };
-      heard.onerror = () => { recognizer = null; listening = false; notice = 'No se entendió. Escribe lo que buscas.'; };
-      heard.onend = () => { if (recognizer === heard) { recognizer = null; listening = false; } };
-      listening = true; heard.start();
-    } catch { listening = false; recognizer = null; notice = 'No se pudo usar el micrófono.'; }
+      heard.onresult = event => { if (recognizer !== heard) return; const text = String(event.results?.[0]?.[0]?.transcript || '').trim(); if (text) { stopListening(); query = text; notice = ''; search(); } };
+      heard.onerror = () => { if (recognizer !== heard) return; stopListening(); searchInputEl?.focus(); notice = 'Usa el micrófono del teclado para dictar el título, o escríbelo.'; };
+      heard.onend = () => { if (recognizer === heard) stopListening(); };
+      listening = true;
+      voiceWatchdog = setTimeout(() => { if (recognizer === heard) { stopListening(); searchInputEl?.focus(); notice = 'El micrófono no respondió. Puedes dictar con el teclado del teléfono.'; } }, 12000);
+      heard.start();
+    } catch { stopListening(); searchInputEl?.focus(); notice = 'Usa el micrófono del teclado para dictar el título, o escríbelo.'; }
   }
 
   // A show's episodes, in place of the usual rows, with a way back.
@@ -404,7 +417,7 @@
       <button class="back" onclick={closeSearch}>‹ Volver</button>
       <form class="searchbar" onsubmit={event => { event.preventDefault(); search(); }}>
         <Icon name="search" size={20} stroke={2.4} />
-        <input bind:this={searchInputEl} bind:value={query} oninput={typed} placeholder="Película, anime o dorama…" autocomplete="off" spellcheck="false" aria-label="Buscar en todos los sitios" />
+        <input bind:this={searchInputEl} bind:value={query} oninput={typed} onchange={typed} placeholder="Película, anime o dorama…" autocomplete="off" spellcheck="false" aria-label="Buscar en todos los sitios" />
         <button type="button" class="mic" class:on={listening} aria-label="Buscar con la voz" onclick={voiceSearch}><Icon name="mic" size={20} stroke={2.2} /></button>
       </form>
       {#if searchStatus.length}

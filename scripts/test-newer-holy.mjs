@@ -9,7 +9,7 @@ import {Catalog} from './holy/catalog.mjs';
 import {Library} from './holy/library.mjs';
 import {startServer} from './holy/server.mjs';
 import {Preferences} from './preferences.mjs';
-import {compareVersions, isNewer, cachedTVHome, pullTVHome, describeHome, TV_HOLY_DIR} from './holy/home-version.mjs';
+import {compareVersions, isNewer, cachedTVHome, pullTVHome, describeHome, TV_HOLY_DIR,createHomeSelection,builtHomeVersion} from './holy/home-version.mjs';
 import {ProfileState, cleanProfile, wireLibrary} from '../desktop/shared/profile-state.mjs';
 import {LibraryReplica, SyncProtocol, libraryHash, sign} from '../desktop/shared/sync-protocol.mjs';
 
@@ -33,6 +33,17 @@ const tvApp = (version, extra = {}) => ({
   [TV_HOLY_DIR + '/icon.png']: 'png', ...extra});
 
 try {
+  await check('Una compilación/reinstalación actualiza la selección sin reiniciar ni creer package.json antes de compilar',async()=>{
+    const local=join(directory,'dynamic-local'),cache=join(directory,'dynamic-cache');
+    const build=version=>{mkdirSync(join(local,'assets'),{recursive:true});writeFileSync(join(local,'appinfo.json'),JSON.stringify({id:'com.lgapp.holy',version}));writeFileSync(join(local,'index.html'),'<script src="./assets/app.js"></script>');writeFileSync(join(local,'assets/app.js'),'compiled '+version);};
+    build('0.9.32');const selection=createHomeSelection({localRoot:local,cacheDir:cache});assert.equal(selection.info().served,'0.9.32');
+    writeFileSync(join(directory,'package.json'),JSON.stringify({version:'9.9.9'}));assert.equal(selection.info().local,'0.9.32');
+    const result=await pullTVHome({sftp:fakeSFTP(tvApp('0.9.33')),dir:cache,local:selection.info().local});selection.observeTV(result.tv);
+    assert.equal(selection.info().served,'0.9.33');assert.equal(selection.info().adopted,true);
+    build('0.9.34');assert.equal(selection.info().local,'0.9.34');assert.equal(selection.info().served,'0.9.34');assert.equal(selection.root(),local);
+    writeFileSync(join(local,'index.html'),'<script src="./assets/missing.js"></script>');assert.equal(builtHomeVersion(local),'');assert.equal(selection.info().served,'0.9.33','an incomplete build cannot replace a valid copy');
+    writeFileSync(join(cache,'0.9.33','appinfo.json'),JSON.stringify({id:'com.lgapp.holy',version:'0.9.31'}));assert.equal(cachedTVHome(cache,''),null,'folder name alone is not a valid installed version');
+  });
   await check('Versiones: 0.9.31 es más nueva que 0.9.29 y que 0.9.3; no se compara contra texto inválido', () => {
     assert.equal(compareVersions('0.9.31', '0.9.29'), 1);
     assert.equal(compareVersions('0.9.31', '0.9.3'), 1);

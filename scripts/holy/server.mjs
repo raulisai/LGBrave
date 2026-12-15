@@ -379,7 +379,7 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
         if (!path) { res.writeHead(403).end(); return; }
         res.setHeader('Content-Type', TYPES[extname(path)] || 'application/octet-stream');
         // Hashed bundles never change; index.html is revalidated so a new build shows at once.
-        res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache');
+        res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-store');
         res.end(readFileSync(path));
       } else if (webRoot && existsSync(resolve(webRoot))) {
         // The same catalogue as a page for any device on the LAN (phone, laptop…), at the
@@ -388,7 +388,7 @@ export function startServer({ catalog, library, doctor, peerSync, port = PORT, r
         const path = safePath(base, url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
         if (!path) { res.writeHead(403).end(); return; }
         res.setHeader('Content-Type', TYPES[extname(path)] || 'application/octet-stream');
-        res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache');
+        res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-store');
         res.end(readFileSync(path));
       } else res.writeHead(404).end();
     } catch (error) {

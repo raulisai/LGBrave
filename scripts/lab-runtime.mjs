@@ -166,7 +166,8 @@ export class LabRuntime {
         if (connection.target.id !== target.id) { await this.detach(); return; }
         this.connectionClosed = false;
         connection.closed?.then(() => { if (this.cdp === connection) this.connectionClosed = true; });
-        const bridge = this.makeBridge(connection, {target, tabs:this.sessionTargetId === target.id ? this.sessionTabs : undefined, resume:this.takeResume(target)});
+        const bridge = await this.makeBridge(connection, {target, tabs:this.sessionTargetId === target.id ? this.sessionTabs : undefined, resume:this.takeResume(target)});
+        if (!current()) { await stopBridge(bridge); connection.close(); return; }
         this.bridge = bridge;
         await bridge.start();
         if (!current()) { await stopBridge(bridge); connection.close(); return; }

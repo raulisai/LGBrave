@@ -143,4 +143,72 @@ await check('Episode cards: the part in progress, the ones before it seen, the o
   assert.ok(episodeRows(show, seasons, {url: 'https://elsewhere.example/9', episode: 9, t: 99, duration: 1000}).flatMap(row => row.items).every(item => !item.watched && !item.resume && !item.upNext));
 });
 
+// The bridge with a fake TV page: one video, paused or playing at will.
+const bridgeFixture = async ({ previousDelay = 0 } = {}) => {
+  const {Library} = await import('./holy/library.mjs');
+  const {mkdtempSync} = await import('node:fs'), {tmpdir} = await import('node:os'), {join} = await import('node:path');
+  const directory = mkdtempSync(join(tmpdir(), 'holy-pause-ui-'));
+  const calls = [], drawn = [], resolved = [];
+  const state = { video: { t: 100, d: 1600, paused: false, ready: 4, area: 1, ended: false } };
+  const cdp = {
+    async call(method, params = {}) {
+      calls.push({ method, params });
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: 'https://example.com/' } } };
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: String(calls.length) };
+      if (method === 'Runtime.evaluate') return { result: { value: { url: 'https://pixeldrain.net/api/file/abcdEF12', top: true, videos: [state.video], action: '' } } };
+      return {};
+    },
+    async evaluate(expression) { drawn.push(expression); return 'https://example.com/'; },
+    onEvent() { return () => {}; }
+  };
+  const SHOWURL = 'https://onepace.net/es-419/watch';
+  const entry = n => ({ url: 'https://onepace.net/go/p' + n, episode: n, label: 'Parte ' + n, still: 'https://onepace.net/s' + n + '.jpg' });
+  const catalog = { version: 1, find: () => null, pageFallback: () => false, similar: () => [],
+    resolve: async (item, options) => { resolved.push([item.url, options?.kind || '']); return { url: 'https://pixeldrain.net/api/file/abcdEF' + String(item.episode).padStart(2, '0') }; },
+    next: async item => entry(item.episode + 1),
+    previous: item => new Promise(resolve => setTimeout(resolve, previousDelay, entry(item.episode - 1))) };
+  const bridge = await new HolyBridge(cdp, { preferencesFile: join(directory, 'settings.json'), catalog, library: new Library(join(directory, 'library.json')), recorder: false, pauseDelay: 20 }).start();
+  clearInterval(bridge.watchTimer);
+  bridge.contexts.set(5, { id: 5, auxData: { isDefault: true, frameId: 'main' } });
+  bridge.remoteContexts.add(9);
+  await bridge.command({ action: 'play', value: { source: 'onepace', kind: 'anime', title: 'One Pace', show: SHOWURL, url: entry(21).url, episode: 21, subtitle: 'Parte 21' } });
+  bridge.frames.set(bridge.mainFrame, 'https://pixeldrain.net/api/file/abcdEF12'); bridge.navigation.phase = 'complete';
+  await new Promise(resolve => setTimeout(resolve, 60));
+  await bridge.watch();
+  assert.equal(bridge.session.phase, 'playing');
+  const pause = async () => { state.video = { ...state.video, paused: true }; await bridge.watch(); await new Promise(resolve => setTimeout(resolve, 40)); await bridge.watch(); };
+  return { bridge, calls, drawn, resolved, state, pause, panels: () => drawn.filter(expression => expression.includes('"mode":"pause"')) };
+};
+
+await check('The pause menu shows at once even when the site\'s episode list is slow, and adds «Anterior» later', async () => {
+  const f = await bridgeFixture({ previousDelay: 250 });
+  f.bridge.neighbourWait = 30;
+  const before = Date.now();
+  await f.pause();
+  assert.equal(f.bridge.session.card?.kind, 'pause');
+  assert.ok(Date.now() - before < 200, 'not held behind the slow list');
+  assert.equal(f.panels().length, 1);
+  assert.ok(!f.panels()[0].includes('Anterior'), 'drawn before the previous part was known');
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.ok(f.panels().at(-1).includes('Anterior') && f.panels().at(-1).includes('Parte 20'), 'redrawn once it arrived');
+  assert.deepEqual(f.bridge.session.card.options.map(option => option.action), ['resume', 'play', 'play', 'episodes']);
+  // Pictures go through Holy's own proxy (onepace.net refuses them to pixeldrain's page).
+  const proxied = new URL('/holy-api/img?u=' + encodeURIComponent('https://onepace.net/s22.jpg'), f.bridge.home).href;
+  assert.ok(f.panels().at(-1).includes(proxied), 'the next part\'s picture comes from Holy');
+  assert.equal(f.bridge.picture('http://x.example/a.jpg'), '');
+  await f.bridge.stop();
+});
+
+await check('Two minutes before the end the next part is resolved, once, in the language being watched', async () => {
+  const f = await bridgeFixture();
+  f.bridge.session.versions = [{ id: 'dub', kind: 'dub', label: 'Español latino' }]; f.bridge.session.version = 'dub';
+  f.state.video = { ...f.state.video, t: 1400 }; await f.bridge.watch();
+  assert.ok(!f.resolved.some(([url]) => url.endsWith('/p22')), 'not yet with 200 s left');
+  f.state.video = { ...f.state.video, t: 1490 }; await f.bridge.watch();
+  f.state.video = { ...f.state.video, t: 1495 }; await f.bridge.watch();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(f.resolved.filter(([url]) => url.endsWith('/p22')), [['https://onepace.net/go/p22', 'dub']]);
+  await f.bridge.stop();
+});
+
 console.log(`test-holy-pause-ui: ${passed} correctas`);

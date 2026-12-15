@@ -19,6 +19,8 @@ const SERVER_TIMEOUT = 28000;
 const SAVE_EVERY = 10000;
 // An episode paused this long shows the pause panel.
 const PAUSE_DELAY = 1200;
+// Seconds before the end when the next episode's player is looked up (resolve keeps it 150 s).
+export const NEXT_PREPARE = 120;
 const episodic = item => !!item && item.kind !== 'movie' && !!item.show;
 // A server that does not even show a video player is given up sooner than one that is loading.
 const EMPTY_TIMEOUT = 15000;
@@ -47,13 +49,25 @@ const hostOf = value => { try { return new URL(value).hostname; } catch { return
 export const SEEN_FRESH = 8000;
 // pixeldrain's file address: the MP4 itself, opened as Chrome's bare video document.
 export const directVideoFile = url => /^https:\/\/pixeldrain\.(?:net|com)\/api\/file\/[A-Za-z0-9]{6,16}(?:[?#]|$)/.test(String(url || ''));
-export function recoverableClose(session, reason, { now = Date.now(), exiting = false } = {}) {
-  const seen = session?.seen;
-  if (reason !== 'target_closed' || exiting || session?.phase !== 'playing' || !seen) return false;
-  if (now - seen.at > SEEN_FRESH || !seen.playing || seen.hidden) return false;
-  if (seen.d > 0 && seen.d - seen.t < 45) return false;
-  return /^https:\/\//.test(String(session.item?.url || '')) && !session.item?.isShow;
+// The page may report itself hidden in the last moment before the TV closes it (the system
+// hides the app as part of closing it): a video on screen and advancing this recently still counts.
+// Owner's Home keeps it hidden much longer before the TV ever closes it.
+export const HIDDEN_GRACE = 3000;
+// Why a close is not taken as accidental ('' when it is), written with player-disconnected.
+export function closeVerdict(session, reason, { now = Date.now(), exiting = false } = {}) {
+  const seen = session?.seen, shown = session?.shown;
+  if (reason !== 'target_closed') return 'reason';
+  if (exiting) return 'exiting';
+  if (session?.phase !== 'playing') return 'phase';
+  if (!seen || !shown) return 'unseen';
+  if (now - shown.at > SEEN_FRESH) return seen.hidden ? 'hidden' : seen.playing ? 'stale' : 'paused';
+  if (!seen.hidden && !seen.playing) return 'paused';
+  if (seen.hidden && now - shown.at > HIDDEN_GRACE) return 'hidden';
+  if (shown.d > 0 && shown.d - shown.t < 45) return 'credits';
+  if (!/^https:\/\//.test(String(session.item?.url || '')) || session.item?.isShow) return 'item';
+  return '';
 }
+export const recoverableClose = (session, reason, options) => !closeVerdict(session, reason, options);
 export class HolyBridge extends BrowserBridge {
   constructor(cdp, options = {}) {
     super(cdp, { ...options, toolbar: false, home: origin() + HOME_PATH, packagedHome: packagedPrefix + 'index.html' });
@@ -224,11 +238,14 @@ export class HolyBridge extends BrowserBridge {
       this.session.disconnected = true;
       const reason = ['target_closed', 'replaced_with_devtools', 'render_process_gone', 'canceled_by_user'].includes(params.reason) ? params.reason : method;
       this.lastPlaybackIncident = { at: Date.now(), title: this.session.item?.title || '', reason, position: this.session.position?.t || 0 };
-      if (recoverableClose(this.session, reason, { exiting: this.exitingPlayer })) {
+      const verdict = closeVerdict(this.session, reason, { exiting: this.exitingPlayer });
+      if (!verdict) {
         const { version, kind } = this.session.choice || {};
         this.lastPlaybackIncident.resume = { item: this.session.item, version: version || '', versionKind: kind || this.session.versionKind || '' };
       }
-      this.recordPlayback('player-disconnected', this.session, { reason });
+      const { seen, shown } = this.session, ago = value => value ? Date.now() - value.at : -1;
+      this.recordPlayback('player-disconnected', this.session, { reason, resume: verdict || 'yes',
+        seenMs: ago(seen), seenPlaying: !!seen?.playing, seenHidden: !!seen?.hidden, shownMs: ago(shown) });
     }
     if (this.session && !sessionId && method === 'Page.frameNavigated' && !params.frame.parentId && params.frame.url === 'about:blank')
       this.recordPlayback('player-blank', this.session, { reason: 'top-frame-about-blank' });
@@ -257,12 +274,13 @@ export class HolyBridge extends BrowserBridge {
     }
     // Child-session context ids are their own numbering: never let them clear the main page's.
     if (sessionId && method.startsWith('Runtime.')) return;
-    // Player pages may only ask to go back; everything else needs Holy's own home.
+    // Players may return to Home/Search or operate the existing card only.
     if (method === 'Runtime.bindingCalled' && params.name === '__lgLabCommand' && !this.uiContexts.has(params.executionContextId)) {
       if (!this.remoteContexts.has(params.executionContextId)) return;
       let command = null;
       try { command = JSON.parse(params.payload); } catch { return; }
       if (command?.action === 'back') await this.command({ action: 'back' }).catch(error => this.errors.push({ phase: 'back', error: error.message }));
+      if (command?.action === 'voice-search') await this.command({action:'voice-search'}).catch(error => this.errors.push({phase:'voice-search',error:error.message}));
       if (command?.action === 'card') await this.cardInput(command).catch(error => this.errors.push({ phase: 'card', error: error.message }));
       return;
     }
@@ -337,6 +355,10 @@ export class HolyBridge extends BrowserBridge {
     const { action, value } = command;
     if (action === 'play') return this.play(value);
     if (action === 'prepare') { this.prepare(value); return; }
+    if (action === 'voice-search') {
+      const target = new URL(this.home); target.hash = 'search=voice';
+      return this.leavePlayer(target.href);
+    }
     if (action === 'refresh-catalog') { this.catalog.refresh().then(() => this.status()).catch(() => {}); return this.status(); }
     if (action === 'forget') { this.library.remove(String(value ?? '')); return this.status(); }
     // Back leaves a player in one press. «Ver capítulos» remains an explicit action.
@@ -673,6 +695,7 @@ export class HolyBridge extends BrowserBridge {
       }
       const playing = primary && !primary.paused && !session.userPaused && primary.t > 0 ? primary : null;
       if (primary) session.seen = { at: Date.now(), playing: !!playing, hidden: results.some(frame => frame.hidden === true), t: primary.t, d: primary.d };
+      if (primary && session.seen.playing && !session.seen.hidden) session.shown = session.seen;
       // Inspect the player before reacting to navigation errors or expired opening clocks.
       // A player page that is still empty when it finishes loading (Nupload builds JW Player by
       // script) is not a dead server yet: give it the usual opening time to show its video.
@@ -746,6 +769,15 @@ export class HolyBridge extends BrowserBridge {
       }
       session.position = best ? { t: best.t, d: best.d } : session.position;
       if (session.phase === 'playing' && best) {
+        // Two minutes before the end the next episode's player is looked up, so «Siguiente»
+        // does not depend on the site answering at that very moment.
+        if (!session.nextPrepared && !best.paused && best.d > 300 && best.d - best.t <= NEXT_PREPARE && session.next && this.catalog.resolve) {
+          session.nextPrepared = true;
+          const current = (session.versions || []).find(version => version.id === session.version);
+          Promise.resolve(session.next).then(next => next?.url && this.session === session
+            ? this.catalog.resolve({ ...session.item, url: next.url, episode: next.episode || null, isShow: false }, current ? { version: current.id, kind: current.kind } : {}) : null)
+            .then(found => found && this.recordPlayback('next-prepared', session), () => {});
+        }
         const tail = !best.paused && best.d - best.t <= 30;
         if (!tail) session.endStall = null;
         else if (!session.endStall || best.t > session.endStall.t + 0.5) session.endStall = { t: best.t, since: Date.now() };
@@ -892,7 +924,7 @@ export class HolyBridge extends BrowserBridge {
         const nextItem = { ...item, url: next.url, episode: next.episode || null, subtitle: next.label, backdrop: next.still || item.backdrop || '', isShow: false };
         card.options = [{ action: 'play', item: nextItem }, { action: 'episodes' }];
         card.timer = setTimeout(() => this.chooseCard(session, 0).catch(error => this.errors.push({ phase: 'next', error: error.message })), this.nextDelay);
-        data = { mode: 'next', title: item.title, next: next.label, image: next.still || item.backdrop || item.poster || '', seconds: Math.round(this.nextDelay / 1000) };
+        data = { mode: 'next', title: item.title, next: next.label, image: this.picture(next.still || item.backdrop || item.poster || ''), seconds: Math.round(this.nextDelay / 1000) };
       } else { card.options = [{ action: 'episodes' }]; data = { mode: 'last', title: item.title }; }
     } else {
       const similar = this.catalog.similar?.(item, this.library, 4) || [];
@@ -910,17 +942,26 @@ export class HolyBridge extends BrowserBridge {
     const card = session.card = { kind: 'pause', focus: keep, options: [{ action: 'resume' }], timer: null };
     const item = session.item;
     const series = episodic(item);
-    const [previous, next] = series ? await Promise.all([
+    // The previous and next episodes can need the site's whole list (One Pace: a 5 MB page):
+    // the panel never waits for them more than a moment; they are added when they arrive.
+    const lookup = session.neighbours ? Promise.resolve(session.neighbours) : series ? Promise.all([
       this.catalog.previous ? this.catalog.previous(item).catch(() => null) : null,
       Promise.resolve(session.next || (this.catalog.next ? this.catalog.next(item) : null)).catch(() => null)
-    ]) : [null, null];
+    ]) : Promise.resolve([null, null]);
+    const quick = await Promise.race([lookup, new Promise(resolve => setTimeout(resolve, this.neighbourWait ?? 400, null))]);
     if (this.session !== session || session.card !== card) return;
+    if (quick) session.neighbours = quick;
+    else lookup.then(found => {
+      session.neighbours = found;
+      if (this.session === session && session.card === card && found.some(Boolean)) return this.showPauseCard(session);
+    }).catch(() => {});
+    const [previous, next] = quick || [null, null];
     // The next episode keeps the language being watched (by id, else by kind).
     const current = (session.versions || []).find(version => version.id === session.version);
     const episode = (other, entry) => ({ ...item, url: entry.url, episode: entry.episode || null, subtitle: entry.label, backdrop: entry.still || item.backdrop || '', isShow: false, ...(current ? { version: current.id, versionKind: current.kind } : {}) });
     const buttons = [{ label: 'Seguir viendo', icon: 'play' }];
     if (previous?.url) { card.options.push({ action: 'play', item: episode(item, previous) }); buttons.push({ label: 'Anterior', detail: previous.label, icon: 'previous' }); }
-    if (next?.url) { card.options.push({ action: 'play', item: episode(item, next) }); buttons.push({ label: 'Siguiente', detail: next.label, icon: 'next', image: next.still || '' }); }
+    if (next?.url) { card.options.push({ action: 'play', item: episode(item, next) }); buttons.push({ label: 'Siguiente', detail: next.label, icon: 'next', image: this.picture(next.still || '') }); }
     if ((session.versions || []).length > 1) { card.options.push({ action: 'versions' }); buttons.push({ label: 'Idioma', detail: current?.label || '', icon: 'language' }); }
     if ((session.serverChoices || []).length > 1) { card.options.push({ action: 'servers' }); buttons.push({ label: 'Servidor', detail: this.serverLabel(session.target), icon: 'server' }); }
     if (series) { card.options.push({ action: 'episodes' }); buttons.push({ label: 'Capítulos', detail: 'Ver la lista completa', icon: 'list' }); }
@@ -954,6 +995,12 @@ export class HolyBridge extends BrowserBridge {
       title: session.item.title, next: session.item.subtitle || (session.item.episode ? 'Episodio ' + session.item.episode : ''),
       buttons: versions.map(version => ({ label: version.label, detail: version.id === session.version ? 'Ahora' : '', icon: 'language' })) }));
     await this.curtain(cardFlagSource(true));
+  }
+  // A site's picture through Holy's own image proxy: onepace.net refuses its pictures to other
+  // pages (403 from pixeldrain's), and the proxy also keeps them cached.
+  picture(url) {
+    if (!/^https:\/\//.test(String(url || ''))) return '';
+    try { return /^https?:$/.test(new URL(this.home).protocol) ? new URL('/holy-api/img?u=' + encodeURIComponent(url), this.home).href : url; } catch { return url; }
   }
   serverLabel(url) {
     try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'Servidor'; }

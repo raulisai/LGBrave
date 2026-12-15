@@ -115,9 +115,15 @@ try {
     await new Promise(resolve => (server.listening ? resolve() : server.once('listening', resolve)));
     const base = `http://127.0.0.1:${server.address().port}`;
     try {
-      assert.match(await (await fetch(base + '/')).text(), /Holy<\/title>/);
-      assert.match(await (await fetch(base + '/assets/app.js')).text(), /console\.log/);
-      assert.match(await (await fetch(base + '/holy/')).text(), /Holy TV/);
+      const web = await fetch(base + '/');
+      assert.equal(web.headers.get('cache-control'), 'no-store');
+      assert.match(await web.text(), /Holy<\/title>/);
+      const asset = await fetch(base + '/assets/app.js');
+      assert.match(asset.headers.get('cache-control'), /immutable/);
+      assert.match(await asset.text(), /console\.log/);
+      const tv = await fetch(base + '/holy/');
+      assert.equal(tv.headers.get('cache-control'), 'no-store');
+      assert.match(await tv.text(), /Holy TV/);
       assert.equal((await fetch(base + '/holy-api/health')).status, 200);
       assert.equal((await fetch(base + '/no-existe')).status, 404);
     } finally { server.close(); catalog.stop(); }
