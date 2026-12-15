@@ -4,7 +4,7 @@
 
 **Cómo mantenerlo (obligatorio):** al terminar cualquier ajuste, actualizar aquí (1) la tabla de estado si cambió una característica, (2) «Pendiente», (3) versión/fecha, (4) una línea en «Últimos cambios» (máx. 8; borrar las más viejas). Detalles largos van a `docs/SEMILLA.md` o a un informe en `docs/`. Sin secretos, sin llaves, sin passphrases. Separar siempre lo probado en TV, lo probado solo en Mac/escritorio y lo no probado.
 
-Actualizado: 2026-12-15 · Código/HTTP/Holy instalado **0.9.36**, Luma **0.9.2**, EXE Windows **0.9.14.0**. **Usuario confirmó voz completa: azul→micrófono→frase completa→búsqueda.** Captura continua, segmentos/intermedios y pausa; solicitudes seriales y cancelación. Paquete yHTTP verificados; ya no vuelve a teclado34. Windows conectado, Mac offline. Gate58casos/10fuentes/3builds e interfazChrome correctos. docs/VOZ-AZUL-20261215.md.
+Actualizado: 2026-12-15 · Código/HTTP/Holy instalado **0.9.36**, Luma **0.9.2**, EXE Windows **0.9.14.0**. **Usuario confirmó voz completa: azul→micrófono→frase completa→búsqueda.** Captura continua, segmentos/intermedios y pausa; solicitudes seriales y cancelación. Paquete yHTTP verificados. GitHub **e1d463c**, CI Windows/macOS correcto (run49485744470):58casos/10fuentes/3builds yUI compilada. Windows conectado, Mac offline aún por actualizar. docs/VOZ-AZUL-20261215.md.
 
 ## Qué es
 
@@ -48,9 +48,9 @@ Navegador para una LG 75UR8750PSA (webOS 25, Chromium 120, interfaz 1920×1080) 
 
 ## Pendiente (prioridad)
 
-0. Voz15/12 cerrada enLG: usuario confirmó frase completa tras instalar36; gate58/10/3 yChrome correctos. Publicar revisión completa enGitHub y comprobarCI. Mac offline requiere actualizar código, compilar y reiniciar servicio; no dar por actualizado ese equipo ni por probado el teléfono físico.
+0. Mac offline: actualizar desdeGitHub a0.9.36, compilar y reiniciar servicio para recibir azul del reproductor y selección dinámica del inicio. Voz enLG cerrada por confirmación humana yCI Windows/macOS correcto; no dar por actualizado el equipo apagado ni por probado el teléfono físico.
 
-0. Ensayo14/12: One Pace arranque/avance/pausa y Atrás correctos; Mr. Robot se atascó. Falta confirmar lista de capítulos, idioma, servidor y dictado humano sin entradas simultáneas del control. Pregunta de coordinación pendiente; no dar por completos esos ensayos. Holy0.9.33 instalada, City Hunter17 reproduciendo.
+0. Ensayo14/12: One Pace arranque/avance/pausa y Atrás correctos; Mr. Robot se atascó. Falta confirmar lista de capítulos e intercambios reales de idioma/servidor. Voz completa confirmada15/12 con0.9.36; no se repitió reproducción durante esa corrección.
 
 0. **Mac: actualizar y reiniciar su servicio** (git pull, `npm ci`, `npm run playback:check`, reiniciar desde el menú). Sin eso, cuando la Mac atiende la TV no hay reapertura tras cierre ni One Pace, y su Cuevana sigue en el dominio caído: en «Webs…» de la Mac mover Cuevana a `https://cuevana3n.pro/`.
 0. **Probar en pantalla** con el control: pausar One Pace y elegir «Capítulos», «Siguiente» e «Idioma» con flechas y con el puntero (menú rediseñado 09/12, solo probado en Windows); revisar la lista de capítulos (imágenes, vistos, «Siguiente»). También Mi cola, selector «Servidor» y la fila de recomendaciones. Observar si pixeldrain limita la velocidad en partes muy vistas.
@@ -157,7 +157,7 @@ Entorno vivo comprobado 2026-10-26 03:11 México: Windows `192.168.1.65` (djoker
 
 ## Últimos cambios
 
-- 2026-12-15 (Windows/LG) — **Holy0.9.36 instalada: usuario confirma frase completa y búsqueda con azul.** Captura continua, segmentos/intermedios, pausa y cancelación sin solapar solicitudes; azul desde vídeo guarda progreso. Sustituido archivoIPK34 que reabría teclado; hashes del paquete/HTTP verificados, versiones dinámicas/no-store. Gate58casos/10fuentes/3builds yUIChrome correctos. Teléfono/Mac offline no probados. docs/VOZ-AZUL-20261215.md.
+- 2026-12-15 (Windows/LG) — **Holy0.9.36 instalada: usuario confirma frase completa y búsqueda con azul.** Captura continua, segmentos/intermedios, pausa y cancelación sin solapar solicitudes; azul desde vídeo guarda progreso. Sustituido archivoIPK34 que reabría teclado; paquete/HTTP verificados, versiones dinámicas/no-store. GitHub e1d463c yCI Windows/macOS(run49485744470) correctos:58casos/10fuentes/3builds yUIChrome. Teléfono/Mac offline no probados. docs/VOZ-AZUL-20261215.md.
 
 - 2026-12-14 (Windows/LG) — **Holy0.9.33: voz usa dictado del teclado LG.** SpeechRecognition presente no garantiza acceso al micrófono del control. Azul abre campo nativo; input/change busca; cancelación y repetición corregidas. Prueba Svelte y gate55casos/10fuentes/3builds pasan, IPK instalado. LG: One Pace avanza/pausa con panel; Atrás2.17–2.37s; Mr. Robot se atasca. City Hunter17 queda avanzando. Lista/idioma/servidor/dictado humano pendientes de coordinar el control; no se afirman completos. docs/VOZ-REPRODUCCION-20261214.md.
 

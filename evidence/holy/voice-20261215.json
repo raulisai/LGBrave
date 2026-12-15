@@ -1,6 +1,14 @@
 {
   "date": "2026-12-15",
   "version": "0.9.36",
+  "github": {
+    "sourceCommit": "e1d463c30b352c5c942d13757dfe609bd9af9613",
+    "run": "https://github.com/raulisai/LGBrave/actions/runs/49485744470",
+    "conclusion": "success",
+    "windows": "success",
+    "macos": "success",
+    "compiledVoiceUIBothPlatforms": "success"
+  },
   "scope": "Windows y LG física. Dictado completo confirmado por usuario. Teléfono físico y Mac offline no probados.",
   "gate": {
     "ok": true,
