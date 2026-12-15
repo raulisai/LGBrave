@@ -4,7 +4,7 @@
 
 **Cómo mantenerlo (obligatorio):** al terminar cualquier ajuste, actualizar aquí (1) la tabla de estado si cambió una característica, (2) «Pendiente», (3) versión/fecha, (4) una línea en «Últimos cambios» (máx. 8; borrar las más viejas). Detalles largos van a `docs/SEMILLA.md` o a un informe en `docs/`. Sin secretos, sin llaves, sin passphrases. Separar siempre lo probado en TV, lo probado solo en Mac/escritorio y lo no probado.
 
-Actualizado: 2026-12-15 · Código/HTTP/Holy instalado **0.9.36**, Luma **0.9.2**, EXE Windows **0.9.14.0**. **Usuario confirmó voz completa: azul→micrófono→frase completa→búsqueda.** Captura continua, segmentos/intermedios y pausa; solicitudes seriales y cancelación. Paquete yHTTP verificados. GitHub **e1d463c**, CI Windows/macOS correcto (run49485744470):58casos/10fuentes/3builds yUI compilada. Windows conectado, Mac offline aún por actualizar. docs/VOZ-AZUL-20261215.md.
+Actualizado: 2026-12-15 · **Punto de control estable `estable-0.9.36`** (releases/estable-0.9.36: IPK instalados, hashes y cómo volver; npm test y gate 58/10/3 correctos) · Código/HTTP/Holy instalado **0.9.36**, Luma **0.9.2**, EXE Windows **0.9.14.0**. **Usuario confirmó voz completa: azul→micrófono→frase completa→búsqueda.** Captura continua, segmentos/intermedios y pausa; solicitudes seriales y cancelación. Paquete yHTTP verificados. GitHub **e1d463c**, CI Windows/macOS correcto (run49485744470):58casos/10fuentes/3builds yUI compilada. Windows conectado, Mac offline aún por actualizar. docs/VOZ-AZUL-20261215.md.
 
 ## Qué es
 
@@ -126,7 +126,7 @@ Navegador para una LG 75UR8750PSA (webOS 25, Chromium 120, interfaz 1920×1080) 
 | Guardias de reproducción | scripts/check-playback.mjs, playback-policy.mjs, playback-build.mjs, probe-playback-sources.mjs; scripts/fixtures/playback/; test-playback-{sources,media,handoff,policy}.mjs; .github/workflows/playback.yml; docs/PROTOCOLO-REPRODUCCION.md |
 | Informes | `docs/BETWEEN-STEPS-TV.md`, `docs/INTEGRACION-WINDOWS-20261026.md`; `docs/` (`TABS`, `TURNSTILE-FIX`, `CUEVANA-`, `JKANIME-VALIDATION`, `PASSIVE-CONNECTION-FIX`, `NAVIGATION-FIX`, `BROWSER-VALIDATION`) |
 | Fondos | `public/bg-street.jpg`, `public/bg-canyon.jpg` |
-| Volver atrás | IPKs anteriores en `artifacts/` (`ares-install --device lg-lab artifacts/…ipk`) |
+| Volver atrás | **Versión estable: `releases/estable-0.9.36/`** (IPK idénticos a los instalados, SHA256SUMS, LEEME) + etiqueta git `estable-0.9.36`; `npm run stable:verify` / `stable:install` (`scripts/stable-release.mjs`). IPK anteriores en `artifacts/` |
 
 ## Comandos esenciales
 
@@ -156,6 +156,8 @@ npm run lab              # puente pasivo con supervisor (LUMA_DEBUG=1 para ver e
 Entorno vivo comprobado 2026-10-26 03:11 México: Windows `192.168.1.65` (djoker), Mac `192.168.1.102` (holy-mac), TV `192.168.1.134`; SSH autenticado, perfil sincronizado. Windows conectado a com.lgapp.holy, Mac en respaldo. Holy web Windows `http://djoker:43190/` y por IP responden. Node 24.21 en Windows; EXE 0.9.11.0 instalado, autoprueba correcta e inicio automático activado. Sin cambiar protecciones de Windows ni credenciales.
 
 ## Últimos cambios
+
+- 2026-12-15 (Windows, sin tocar la TV) — **Punto de control estable 0.9.36.** `releases/estable-0.9.36/` guarda los IPK que tiene la LG (Holy 0.9.36: su JS coincide con el leído en la TV; Luma 0.9.2: hash del 14/12), SHA256SUMS y LEEME con los pasos para volver; etiqueta git `estable-0.9.36`; `npm run stable:verify`/`stable:install`. Antes: `npm test` y `playback:check` (58 casos/10 fuentes/3 builds) correctos.
 
 - 2026-12-15 (Windows/LG) — **Holy0.9.36 instalada: usuario confirma frase completa y búsqueda con azul.** Captura continua, segmentos/intermedios, pausa y cancelación sin solapar solicitudes; azul desde vídeo guarda progreso. Sustituido archivoIPK34 que reabría teclado; paquete/HTTP verificados, versiones dinámicas/no-store. GitHub e1d463c yCI Windows/macOS(run49485744470) correctos:58casos/10fuentes/3builds yUIChrome. Teléfono/Mac offline no probados. docs/VOZ-AZUL-20261215.md.
 

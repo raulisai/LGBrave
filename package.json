@@ -49,6 +49,8 @@
     "profile:status": "node scripts/profile-sync.mjs status",
     "browser:companion": "node scripts/build-browser-companion.mjs",
     "playback:check": "node scripts/check-playback.mjs",
+    "stable:verify": "node scripts/stable-release.mjs verify",
+    "stable:install": "node scripts/stable-release.mjs install",
     "playback:probe": "node scripts/probe-playback-sources.mjs",
     "prepackage": "npm run playback:check",
     "prepackage:holy": "npm run playback:check",
