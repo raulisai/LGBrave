@@ -53,4 +53,8 @@ y `npm run desktop:restart`.
 - La Mac estaba apagada y sin actualizar: aplicar el paso 1 también allí.
 - Los cierres de la TV en pleno vídeo no están resueltos. Esta versión los convierte en una pausa
   de unos 30 s que vuelve sola al mismo minuto (docs/CIERRES-TV-20261208.md).
+- **Fallo conocido, encontrado el 26/12:** si la computadora se apaga de golpe, el servicio de esta
+  versión puede no volver a arrancar (`kill EPERM` en `.local/logs/desktop.log`). Está corregido en
+  `main`. Al volver a esta versión, trae también el arreglo antes de reiniciar el servicio:
+  `git checkout origin/main -- scripts/runtime-lock.mjs`.
 - Las listas de filtros (`research/lists/`) se actualizan solas y no forman parte del punto de control.

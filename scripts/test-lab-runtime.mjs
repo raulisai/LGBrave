@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,writeFileSync,mkdirSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,mkdirSync,utimesSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import http from 'node:http';
@@ -7,7 +7,7 @@ import net from 'node:net';
 import {EventEmitter} from 'node:events';
 import {LabRuntime} from './lab-runtime.mjs';
 import {openInspectorTunnel} from './inspector-tunnel.mjs';
-import {acquireRuntimeLock} from './runtime-lock.mjs';
+import {acquireRuntimeLock,lockOwnerAlive,processStartedAt} from './runtime-lock.mjs';
 import {findLumaTarget, connectTV} from './cdp.mjs';
 import {WebSocketServer} from 'ws';
 import {spawn} from 'node:child_process';
@@ -109,6 +109,28 @@ await check('Only one runtime may own the workspace lock',()=>{
  const dir=mkdtempSync(join(tmpdir(),'luma-runtime-'));const file=join(dir,'runtime.lock');
  try{const release=acquireRuntimeLock(file);assert.throws(()=>acquireRuntimeLock(file),/activo/);release();const release2=acquireRuntimeLock(file);release2();
   writeFileSync(file,JSON.stringify({pid:2147483647,token:'stale'}));const release3=acquireRuntimeLock(file);release3();
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});
+await check('A PID reused after a power cut does not keep the lock; a live owner does',()=>{
+ const denied=()=>{throw Object.assign(Error('kill EPERM'),{code:'EPERM'});},gone=()=>{throw Object.assign(Error('kill ESRCH'),{code:'ESRCH'});};
+ const owner={pid:4276},at=1e12;
+ // 23/12: Windows gave the supervisor's PID to vmcompute.exe and every start died with «kill EPERM».
+ assert.equal(lockOwnerAlive(owner,at,{kill:denied,startedAt:()=>at+8*864e5}),false);
+ assert.equal(lockOwnerAlive(owner,at,{kill:()=>true,startedAt:()=>at+8*864e5}),false,'another program of the same user');
+ assert.equal(lockOwnerAlive(owner,at,{kill:()=>true,startedAt:()=>at-300}),true);
+ assert.equal(lockOwnerAlive(owner,at,{kill:denied,startedAt:()=>at-300}),true,'an elevated owner is still an owner');
+ for(const kill of [denied,()=>true])assert.equal(lockOwnerAlive(owner,at,{kill,startedAt:()=>NaN}),true,'unknown start respects the lock');
+ assert.equal(lockOwnerAlive(owner,at,{kill:gone,startedAt:()=>{throw Error('not asked');}}),false);
+ assert.throws(()=>lockOwnerAlive({pid:0},at),/inválido/);
+ assert.ok(Number.isNaN(processStartedAt(5,{platform:'win32',run:()=>{throw Error('sin WMI');}})));
+ assert.equal(processStartedAt(5,{platform:'darwin',run:(file,args)=>{assert.equal(file,'ps');assert.ok(args.includes('5'));return 'Wed Dec 23 15:08:11 2026\n';}}),Date.parse('Wed Dec 23 15:08:11 2026'));
+ // For real: this test's parent is alive, and its start is known on this system.
+ const started=processStartedAt(process.ppid);assert.ok(started>0&&started<Date.now(),String(started));
+ const dir=mkdtempSync(join(tmpdir(),'luma-reused-')),token='00000000-0000-4000-8000-000000000001',file=join(dir,'runtime.lock'),json=join(file,token+'.json');
+ try{mkdirSync(file);writeFileSync(json,JSON.stringify({pid:process.ppid,token}));
+  assert.throws(()=>acquireRuntimeLock(file),/activo/);
+  const old=new Date(started-60000);utimesSync(json,old,old);
+  const release=acquireRuntimeLock(file);assert.throws(()=>acquireRuntimeLock(file),/activo/);release();
  }finally{rmSync(dir,{recursive:true,force:true})}
 });
 await check('Tabs survive a dropped socket for the same app instance and reset for a new instance',async()=>{
